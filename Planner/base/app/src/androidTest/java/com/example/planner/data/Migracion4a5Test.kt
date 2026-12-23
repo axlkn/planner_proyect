@@ -13,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,10 +22,11 @@ import org.junit.runner.RunWith
  * Prueba instrumentada de la migración 4 -> 5 contra una base SQLite REAL.
  *
  * Construye a mano el esquema v4 (sin las columnas de progreso/peso), inserta
- * filas y abre la base con Room aplicando [AppDatabase.MIGRACION_4_5]. Room
- * valida el esquema resultante contra el generado para v5; además se comprueba
- * que las filas existentes conservan sus datos y arrancan con progreso 0 y sin
- * pesos, y que el cálculo automático funciona sobre la base migrada.
+ * filas y abre la base con Room aplicando [AppDatabase.MIGRACION_4_5] y
+ * [AppDatabase.MIGRACION_5_6] hasta la versión actual v6; Room valida el
+ * esquema resultante contra el generado para v6. Además se comprueba que las
+ * filas existentes conservan sus datos, que ya no existe la columna
+ * `progresoParcial` y que el cálculo automático funciona sobre la base migrada.
  */
 @RunWith(AndroidJUnit4::class)
 class Migracion4a5Test {
@@ -130,7 +132,7 @@ class Migracion4a5Test {
         AppDatabase::class.java,
         nombreBase
     )
-        .addMigrations(AppDatabase.MIGRACION_4_5)
+        .addMigrations(AppDatabase.MIGRACION_4_5, AppDatabase.MIGRACION_5_6)
         .allowMainThreadQueries()
         .build()
         .also { db = it }
@@ -138,7 +140,7 @@ class Migracion4a5Test {
     @Test
     fun migracionesRegistradas_encadenanTodasLasVersionesHastaLaActual() {
         assertEquals(
-            listOf(1 to 2, 2 to 3, 3 to 4, 4 to 5),
+            listOf(1 to 2, 2 to 3, 3 to 4, 4 to 5, 5 to 6),
             AppDatabase.MIGRACIONES.map { it.startVersion to it.endVersion }
         )
     }
@@ -147,6 +149,15 @@ class Migracion4a5Test {
     fun migracion4a5_conservaDatosYAplicaDefaultsYRecalculaProgreso() = runBlocking {
         crearBaseV4()
         val base = abrirMigrada()
+
+        // La migración 5 -> 6 eliminó la columna obsoleta de sesiones.
+        val columnasSesiones = mutableListOf<String>()
+        base.openHelper.readableDatabase.query("PRAGMA table_info(`sesiones`)").use { cursor ->
+            val nombreIndex = cursor.getColumnIndex("name")
+            while (cursor.moveToNext()) columnasSesiones += cursor.getString(nombreIndex)
+        }
+        assertTrue("progresoParcial no debe existir en v6", "progresoParcial" !in columnasSesiones)
+        assertTrue("progreso debe conservarse en v6", "progreso" in columnasSesiones)
 
         // Filas existentes: conservan sus datos y arrancan con progreso 0 / peso null.
         val actividad = base.actividadDao().getActividadById(1L)!!

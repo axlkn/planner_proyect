@@ -220,7 +220,7 @@ class ProgresoRepositoryTest {
     // --------------------------------------------------- Progreso de sesiones
 
     @Test
-    fun `pausar con progreso parcial sobrescribe la sesion y recalcula subtarea y actividad`() = runBlocking {
+    fun `pausar con progreso declarado sobrescribe la sesion y recalcula subtarea y actividad`() = runBlocking {
         val act = db.sembrarActividad("Informe", estado = EstadoActividad.PENDIENTE)
         val sub = db.sembrarSubtarea(
             act.id,
@@ -264,12 +264,11 @@ class ProgresoRepositoryTest {
         assertEquals(40, sesion(sesionId).progreso)
         assertEquals(40, actividad(act.id).progreso)
 
-        // Blank (null) conserva 40 y limpia el parcial.
+        // Blank (null) conserva el progreso previo de 40.
         repositorio.reanudarSesion(sesionId, inicio.plusMinutes(20))
         repositorio.pausarSesion(sesionId, null, inicio.plusMinutes(30))
         val trasBlank = sesion(sesionId)
         assertEquals(40, trasBlank.progreso)
-        assertNull(trasBlank.progresoParcial)
         assertEquals(40, actividad(act.id).progreso)
 
         // Un nuevo parcial declarado sobrescribe el anterior (no suma).

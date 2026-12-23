@@ -44,9 +44,9 @@ import com.example.planner.data.model.EstadoActividad
 import com.example.planner.data.model.estaVencida
 import com.example.planner.ui.components.BarraProgreso
 import com.example.planner.ui.components.ConfirmarEliminacionDialog
-import com.example.planner.ui.components.EtiquetaEstado
+import com.example.planner.ui.components.EstadoBadge
+import com.example.planner.ui.components.EstadoBadgeVencida
 import com.example.planner.ui.components.EtiquetaPrioridad
-import com.example.planner.ui.components.EtiquetaVencida
 import com.example.planner.ui.components.TarjetaPlanner
 import com.example.planner.ui.components.comoFecha
 import com.example.planner.ui.components.comoHoras
@@ -218,14 +218,14 @@ private fun ActividadCard(
                     modifier = Modifier.weight(1f)
                 )
                 if (vencida) {
-                    EtiquetaVencida()
+                    EstadoBadgeVencida()
                 }
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                EtiquetaEstado(actividad.estado)
+                EstadoBadge(actividad.estado)
                 EtiquetaPrioridad(actividad.prioridad)
             }
             Text(

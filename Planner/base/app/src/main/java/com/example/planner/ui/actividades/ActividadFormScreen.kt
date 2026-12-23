@@ -29,13 +29,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.planner.data.model.EstadoActividad
 import com.example.planner.data.model.PrioridadActividad
 import com.example.planner.data.model.TipoActividad
 import com.example.planner.ui.components.BarraProgreso
 import com.example.planner.ui.components.CampoDesplegable
 import com.example.planner.ui.components.MensajeNoEncontrado
 import com.example.planner.ui.components.SelectorFecha
+import com.example.planner.ui.components.SelectorEstadoActividad
 import com.example.planner.ui.components.TarjetaPlanner
 import com.example.planner.ui.components.etiqueta
 import com.example.planner.ui.plannerViewModel
@@ -191,11 +191,10 @@ fun ActividadFormScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
-                            CampoDesplegable(
-                                etiqueta = "Estado (manual)",
-                                opciones = EstadoActividad.entries.map { it to it.etiqueta() },
-                                seleccionada = state.estado,
+                            SelectorEstadoActividad(
+                                seleccionado = state.estado,
                                 onSeleccionar = viewModel::onEstadoChange,
+                                etiqueta = "Estado (manual)",
                                 textoAyuda = "El estado solo cambia cuando tú lo eliges."
                             )
                             state.errores.general?.let { error ->

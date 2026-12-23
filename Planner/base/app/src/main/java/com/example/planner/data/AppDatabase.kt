@@ -43,6 +43,10 @@ import com.example.planner.data.model.Subtarea
  *   automático de Actividad/Subtarea a partir de sus unidades, con
  *   [MIGRACION_4_5]. Las filas existentes conservan sus datos y arrancan con
  *   progreso 0 y sin pesos personalizados (modo equitativo).
+ * - v6: se elimina la columna obsoleta `progresoParcial` de `sesiones` con
+ *   [MIGRACION_5_6]: `progreso` queda como única fuente de verdad del avance
+ *   de una sesión. Las filas existentes conservan todos sus datos (incluido su
+ *   `progreso`).
  *
  * exportSchema = false: no se exporta el historial JSON de esquemas. Las
  * migraciones están escritas a mano y Room las valida contra el esquema
@@ -61,7 +65,7 @@ import com.example.planner.data.model.Subtarea
         DisponibilidadExcepcion::class,
         IntervaloExcepcion::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -261,6 +265,68 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
+         * Migración 5 -> 6: elimina la columna `progresoParcial` de `sesiones`
+         * (ya no es un campo del modelo; `progreso` es la única fuente de
+         * verdad del avance). SQLite no tiene un DROP COLUMN seguro en todas
+         * las versiones soportadas, así que se recrea la tabla sin esa columna,
+         * se copian los datos existentes (incluido `progreso`) y se recrean los
+         * índices. El SQL coincide con el esquema generado por Room para
+         * [Sesion].
+         */
+        val MIGRACION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sesiones_nueva` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `actividadId` INTEGER,
+                        `subtareaId` INTEGER,
+                        `fechaHoraProgramada` TEXT,
+                        `duracionPlanificadaMinutos` INTEGER,
+                        `estado` TEXT NOT NULL,
+                        `horaInicioReal` TEXT,
+                        `horaFinEsperada` TEXT,
+                        `tiempoTrabajadoMinutos` INTEGER NOT NULL,
+                        `inicioTramoActual` TEXT,
+                        `progreso` INTEGER NOT NULL DEFAULT 0,
+                        `pesoPorcentual` INTEGER,
+                        FOREIGN KEY(`actividadId`) REFERENCES `actividades`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(`subtareaId`) REFERENCES `subtareas`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO `sesiones_nueva` (
+                        `id`, `actividadId`, `subtareaId`, `fechaHoraProgramada`,
+                        `duracionPlanificadaMinutos`, `estado`, `horaInicioReal`,
+                        `horaFinEsperada`, `tiempoTrabajadoMinutos`,
+                        `inicioTramoActual`, `progreso`, `pesoPorcentual`
+                    )
+                    SELECT
+                        `id`, `actividadId`, `subtareaId`, `fechaHoraProgramada`,
+                        `duracionPlanificadaMinutos`, `estado`, `horaInicioReal`,
+                        `horaFinEsperada`, `tiempoTrabajadoMinutos`,
+                        `inicioTramoActual`, `progreso`, `pesoPorcentual`
+                    FROM `sesiones`
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE `sesiones`")
+                db.execSQL("ALTER TABLE `sesiones_nueva` RENAME TO `sesiones`")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_sesiones_actividadId` " +
+                        "ON `sesiones` (`actividadId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_sesiones_subtareaId` " +
+                        "ON `sesiones` (`subtareaId`)"
+                )
+            }
+        }
+
+        /**
          * Lista ordenada de todas las migraciones hasta la versión actual.
          * `PlannerApplication` la registra completa; la prueba de migraciones
          * comprueba que encadene sin huecos. Se declara al final para que las
@@ -270,7 +336,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRACION_1_2,
             MIGRACION_2_3,
             MIGRACION_3_4,
-            MIGRACION_4_5
+            MIGRACION_4_5,
+            MIGRACION_5_6
         )
     }
 }

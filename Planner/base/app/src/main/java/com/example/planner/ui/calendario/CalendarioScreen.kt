@@ -54,8 +54,8 @@ import com.example.planner.data.model.EstadoActividad
 import com.example.planner.data.model.EstadoSesion
 import com.example.planner.data.model.SesionCalendario
 import com.example.planner.data.model.estaVencida
-import com.example.planner.ui.components.EtiquetaEstadoSesion
-import com.example.planner.ui.components.EtiquetaVencida
+import com.example.planner.ui.components.EstadoBadge
+import com.example.planner.ui.components.EstadoBadgeVencida
 import com.example.planner.ui.components.TarjetaPlanner
 import com.example.planner.ui.components.comoFecha
 import com.example.planner.ui.components.comoMinutos
@@ -94,11 +94,11 @@ private const val ALFA_COMPLETADO = 0.55f
 
 @Composable
 private fun colorDeEstadoSesion(estado: EstadoSesion): Color = when (estado) {
-    EstadoSesion.PENDIENTE -> PlannerTheme.estado.pendiente
-    EstadoSesion.EN_MARCHA -> PlannerTheme.estado.sesionEstudio
-    EstadoSesion.PAUSADA -> PlannerTheme.estado.pausada
-    EstadoSesion.FINALIZADA -> PlannerTheme.estado.finalizada
-    EstadoSesion.INCOMPLETA -> PlannerTheme.estado.incompleta
+    EstadoSesion.PENDIENTE -> PlannerTheme.estado.pendiente.color
+    EstadoSesion.EN_MARCHA -> PlannerTheme.estado.enMarcha.color
+    EstadoSesion.PAUSADA -> PlannerTheme.estado.pausada.color
+    EstadoSesion.FINALIZADA -> PlannerTheme.estado.finalizada.color
+    EstadoSesion.INCOMPLETA -> PlannerTheme.estado.incompleta.color
 }
 
 private val NOMBRES_DIA = listOf("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
@@ -443,7 +443,7 @@ private fun MarcadoresActividades(
                     val vencida = actividad.estaVencida(hoy)
                     val colorFondo = when {
                         completada -> MaterialTheme.colorScheme.surfaceVariant
-                        vencida -> PlannerTheme.estado.vencida.copy(alpha = ALFA_FONDO_ESTADO)
+                        vencida -> PlannerTheme.estado.vencida.color.copy(alpha = ALFA_FONDO_ESTADO)
                         else -> MaterialTheme.colorScheme.secondaryContainer
                     }
                     val colorTexto = when {
@@ -791,9 +791,9 @@ private fun ItemMesTexto(item: ItemDiaMes, tenue: Boolean) {
     val esActividad = item.tipo == TipoItemDiaMes.ACTIVIDAD
     val fondoBase = when {
         esActividad && item.completada -> MaterialTheme.colorScheme.surfaceVariant
-        esActividad && item.vencida -> PlannerTheme.estado.vencida.copy(alpha = ALFA_FONDO_ESTADO)
+        esActividad && item.vencida -> PlannerTheme.estado.vencida.color.copy(alpha = ALFA_FONDO_ESTADO)
         esActividad -> MaterialTheme.colorScheme.secondaryContainer
-        else -> PlannerTheme.estado.sesionEstudio.copy(alpha = ALFA_FONDO_ESTADO)
+        else -> PlannerTheme.estado.enMarcha.color.copy(alpha = ALFA_FONDO_ESTADO)
     }
     val textoBase = when {
         esActividad && item.completada -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -860,7 +860,7 @@ private fun FranjaVencidas(
                             textDecoration = if (completada) TextDecoration.LineThrough else null
                         )
                         if (vencida) {
-                            EtiquetaVencida()
+                            EstadoBadgeVencida()
                         }
                         Text(
                             text = if (vencida) {
@@ -923,7 +923,7 @@ private fun SeccionSinProgramar(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            EtiquetaEstadoSesion(item.sesion.estado)
+                            EstadoBadge(item.sesion.estado)
                             Text(
                                 text = item.sesion.duracionPlanificadaMinutos?.comoMinutos()
                                     ?: "sin duración",

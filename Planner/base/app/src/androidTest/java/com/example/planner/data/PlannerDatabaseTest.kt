@@ -498,8 +498,8 @@ class PlannerDatabaseTest {
             horaInicioReal = LocalDateTime.of(2026, 12, 21, 9, 20, 30),
             horaFinEsperada = LocalDateTime.of(2026, 12, 21, 10, 5, 30),
             tiempoTrabajadoMinutos = 25,
-            progresoParcial = 70,
-            inicioTramoActual = LocalDateTime.of(2026, 12, 21, 9, 20, 30)
+            inicioTramoActual = LocalDateTime.of(2026, 12, 21, 9, 20, 30),
+            progreso = 70
         )
 
         val id = sesionDao.insertSesion(sesion)
@@ -658,18 +658,19 @@ class PlannerDatabaseTest {
         assertEquals(EstadoActividad.EN_PROGRESO, subtareaDao.getSubtareaById(subtarea.id)?.estado)
         assertEquals(EstadoActividad.PENDIENTE, actividadDao.getActividadById(actividad.id)?.estado)
 
-        repositorio.pausarSesion(sesion.id, progresoParcial = 50, ahora = inicio.plusMinutes(20))
+        repositorio.pausarSesion(sesion.id, progreso = 50, ahora = inicio.plusMinutes(20))
         actual = sesionDao.getSesionById(sesion.id)!!
         assertEquals(EstadoSesion.PAUSADA, actual.estado)
         assertEquals(20, actual.tiempoTrabajadoMinutos)
-        assertEquals(50, actual.progresoParcial)
+        assertEquals(50, actual.progreso)
 
         repositorio.reanudarSesion(sesion.id, inicio.plusMinutes(40))
         repositorio.finalizarSesion(sesion.id, inicio.plusMinutes(55))
         actual = sesionDao.getSesionById(sesion.id)!!
         assertEquals(EstadoSesion.FINALIZADA, actual.estado)
         assertEquals(35, actual.tiempoTrabajadoMinutos)
-        assertEquals(50, actual.progresoParcial)
+        // Tras reanudar y finalizar, el progreso real es 100 (no el 50 de la pausa).
+        assertEquals(100, actual.progreso)
         assertEquals(inicio, actual.horaInicioReal)
         // Finalizar NO completa automáticamente subtarea ni actividad.
         assertEquals(EstadoActividad.EN_PROGRESO, subtareaDao.getSubtareaById(subtarea.id)?.estado)

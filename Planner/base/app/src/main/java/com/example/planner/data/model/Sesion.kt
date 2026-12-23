@@ -24,8 +24,10 @@ import java.time.LocalDateTime
  *   superposición (sin inicio o sin duración el intervalo es indeterminado).
  * - [horaFinEsperada] se calcula solo al iniciar y solo si hay duración
  *   planificada. No se recalcula automáticamente al pausar/reanudar.
- * - [progresoParcial] es un porcentaje 0..100 que solo se escribe al pausar;
- *   nunca se infiere del tiempo trabajado.
+ * - [progreso] es la ÚNICA fuente de verdad del avance de la sesión (0..100):
+ *   arranca en 0, al pausar se sobrescribe con el porcentaje que declare el
+ *   usuario en el diálogo (si lo deja vacío se conserva el anterior) y al
+ *   finalizar pasa a 100. Nunca se infiere del tiempo trabajado.
  * - [inicioTramoActual] es un campo interno (no se muestra en la UI) que marca
  *   el comienzo del tramo de trabajo activo. Sin él, con solo los campos del
  *   modelo no se podría acumular tiempo entre pausar y reanudar sin un timer:
@@ -63,11 +65,10 @@ data class Sesion(
     val horaInicioReal: LocalDateTime? = null,
     val horaFinEsperada: LocalDateTime? = null,
     val tiempoTrabajadoMinutos: Int = 0,
-    val progresoParcial: Int? = null,
     val inicioTramoActual: LocalDateTime? = null,
     /**
-     * Completitud de la sesión como unidad (0..100). Se inicializa en 0, al
-     * pausar con progreso parcial declarado se sobrescribe con ese valor y al
+     * Avance de la sesión como unidad (0..100), única fuente de verdad. Se
+     * inicializa en 0, al pausar el porcentaje declarado la sobrescribe y al
      * finalizar pasa a 100.
      */
     @ColumnInfo(defaultValue = "0")

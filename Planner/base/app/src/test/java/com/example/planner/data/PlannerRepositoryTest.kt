@@ -199,8 +199,8 @@ class PlannerRepositoryTest {
                 horaInicioReal = LocalDateTime.of(2026, 12, 21, 9, 0),
                 horaFinEsperada = LocalDateTime.of(2026, 12, 21, 9, 45),
                 tiempoTrabajadoMinutos = 30,
-                progresoParcial = 80,
-                inicioTramoActual = LocalDateTime.of(2026, 12, 21, 9, 0)
+                inicioTramoActual = LocalDateTime.of(2026, 12, 21, 9, 0),
+                progreso = 80
             )
         )
         val guardada = db.sesiones.value.single { it.id == id }
@@ -208,7 +208,7 @@ class PlannerRepositoryTest {
         assertNull(guardada.horaInicioReal)
         assertNull(guardada.horaFinEsperada)
         assertEquals(0, guardada.tiempoTrabajadoMinutos)
-        assertNull(guardada.progresoParcial)
+        assertEquals(0, guardada.progreso)
         assertNull(guardada.inicioTramoActual)
     }
 
@@ -409,11 +409,11 @@ class PlannerRepositoryTest {
         repositorio.iniciarSesion(sesionId, inicio)
 
         // Primer tramo: 25 minutos. El progreso no se infiere del tiempo: se declara.
-        repositorio.pausarSesion(sesionId, progresoParcial = 40, ahora = inicio.plusMinutes(25))
+        repositorio.pausarSesion(sesionId, progreso = 40, ahora = inicio.plusMinutes(25))
         var sesion = db.sesiones.value.first { it.id == sesionId }
         assertEquals(EstadoSesion.PAUSADA, sesion.estado)
         assertEquals(25, sesion.tiempoTrabajadoMinutos)
-        assertEquals(40, sesion.progresoParcial)
+        assertEquals(40, sesion.progreso)
         assertEquals(inicio, sesion.horaInicioReal)
         assertEquals(inicio.plusMinutes(60), sesion.horaFinEsperada)
 
@@ -423,18 +423,18 @@ class PlannerRepositoryTest {
         assertEquals(EstadoSesion.EN_MARCHA, sesion.estado)
         assertEquals(25, sesion.tiempoTrabajadoMinutos)
 
-        // Segundo tramo: 10 minutos más, con nuevo progreso declarado.
-        repositorio.pausarSesion(sesionId, progresoParcial = 75, ahora = inicio.plusMinutes(100))
+        // Segundo tramo: 10 minutos más, con nuevo progreso declarado (sobrescribe).
+        repositorio.pausarSesion(sesionId, progreso = 75, ahora = inicio.plusMinutes(100))
         sesion = db.sesiones.value.first { it.id == sesionId }
         assertEquals(35, sesion.tiempoTrabajadoMinutos)
-        assertEquals(75, sesion.progresoParcial)
+        assertEquals(75, sesion.progreso)
 
-        // Finalizar desde pausada conserva el tiempo acumulado.
+        // Finalizar desde pausada conserva el tiempo acumulado y lleva el progreso a 100.
         repositorio.finalizarSesion(sesionId, inicio.plusMinutes(200))
         sesion = db.sesiones.value.first { it.id == sesionId }
         assertEquals(EstadoSesion.FINALIZADA, sesion.estado)
         assertEquals(35, sesion.tiempoTrabajadoMinutos)
-        assertEquals(75, sesion.progresoParcial)
+        assertEquals(100, sesion.progreso)
     }
 
     @Test
@@ -491,16 +491,16 @@ class PlannerRepositoryTest {
     }
 
     @Test
-    fun `pausar sin declarar progreso deja progreso parcial en null`() = runBlocking {
+    fun `pausar sin declarar progreso conserva el progreso de la sesion`() = runBlocking {
         val actividad = db.sembrarActividad("Informe")
         val sesionId = repositorio.insertSesion(Sesion(actividadId = actividad.id))
         val inicio = LocalDateTime.of(2026, 12, 21, 10, 0)
         repositorio.iniciarSesion(sesionId, inicio)
-        repositorio.pausarSesion(sesionId, progresoParcial = null, ahora = inicio.plusMinutes(10))
+        repositorio.pausarSesion(sesionId, progreso = null, ahora = inicio.plusMinutes(10))
 
         val sesion = db.sesiones.value.first { it.id == sesionId }
         assertEquals(10, sesion.tiempoTrabajadoMinutos)
-        assertNull(sesion.progresoParcial)
+        assertEquals(0, sesion.progreso)
     }
 
     @Test

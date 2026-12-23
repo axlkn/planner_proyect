@@ -244,6 +244,8 @@ class SesionesViewModelTest {
         ahora = ahora.plusMinutes(20)
         vm.pedirPausa(actual)
         assertNotNull(vm.uiState.value.pausaPendiente)
+        // El campo arranca vacío: no se concatena con el progreso previo al teclear.
+        assertEquals("", vm.uiState.value.pausaPendiente?.progreso)
         vm.onProgresoPausaChange("60")
         vm.confirmarPausa()
         vm.avanzar()
@@ -252,7 +254,7 @@ class SesionesViewModelTest {
         assertNull(vm.uiState.value.pausaPendiente)
         assertEquals(EstadoSesion.PAUSADA, actual.estado)
         assertEquals(20, actual.tiempoTrabajadoMinutos)
-        assertEquals(60, actual.progresoParcial)
+        assertEquals(60, actual.progreso)
 
         // El tiempo no corre mientras está pausada.
         ahora = ahora.plusMinutes(45)
@@ -269,7 +271,8 @@ class SesionesViewModelTest {
         actual = vm.uiState.value.sesiones.single()
         assertEquals(EstadoSesion.FINALIZADA, actual.estado)
         assertEquals(35, actual.tiempoTrabajadoMinutos)
-        assertEquals(60, actual.progresoParcial)
+        // Al finalizar, progreso pasa a 100 (no queda el 60 de la última pausa).
+        assertEquals(100, actual.progreso)
         assertEquals(EstadoActividad.EN_PROGRESO, db.actividades.value.single().estado)
     }
 
@@ -298,7 +301,7 @@ class SesionesViewModelTest {
         assertNull(vm.uiState.value.pausaPendiente)
         assertEquals(EstadoSesion.EN_MARCHA, db.sesiones.value.single().estado)
 
-        // Pausar con progreso vacío es válido: queda null, no se infiere del tiempo.
+        // Pausar con progreso vacío es válido: conserva el progreso actual (0) y no se infiere del tiempo.
         vm.pedirPausa(db.sesiones.value.single())
         vm.onProgresoPausaChange("  ")
         vm.confirmarPausa()
@@ -306,7 +309,7 @@ class SesionesViewModelTest {
         assertNull(vm.uiState.value.pausaPendiente)
         val pausada = db.sesiones.value.single()
         assertEquals(EstadoSesion.PAUSADA, pausada.estado)
-        assertNull(pausada.progresoParcial)
+        assertEquals(0, pausada.progreso)
     }
 
     @Test
@@ -469,12 +472,13 @@ class SesionesViewModelTest {
         vm.reanudarSesion(vm.uiState.value.sesiones.single())
         vm.avanzar()
         vm.pedirPausa(vm.uiState.value.sesiones.single())
+        // Aunque haya progreso previo (40), el campo arranca vacío.
+        assertEquals("", vm.uiState.value.pausaPendiente?.progreso)
         vm.onProgresoPausaChange("")
         vm.confirmarPausa()
         vm.avanzar()
         val pausada = vm.uiState.value.sesiones.single()
         assertEquals(40, pausada.progreso)
-        assertNull(pausada.progresoParcial)
         assertEquals(40, db.actividades.value.single().progreso)
 
         // Finalizar lleva la sesión al 100 % y recalcula, sin cambiar estados.

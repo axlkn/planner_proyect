@@ -405,7 +405,6 @@ class PlannerRepository(
             horaInicioReal = null,
             horaFinEsperada = null,
             tiempoTrabajadoMinutos = 0,
-            progresoParcial = null,
             inicioTramoActual = null,
             progreso = 0
         )
@@ -562,7 +561,6 @@ class PlannerRepository(
             horaInicioReal = ahora,
             horaFinEsperada = sesion.duracionPlanificadaMinutos?.let { ahora.plusMinutes(it.toLong()) },
             tiempoTrabajadoMinutos = 0,
-            progresoParcial = null,
             inicioTramoActual = ahora
         )
         sesionDao.updateSesion(actualizada)
@@ -572,13 +570,14 @@ class PlannerRepository(
 
     /**
      * Pausar (acción manual): suma los minutos del tramo activo al tiempo
-     * trabajado, detiene el conteo y habilita progresoParcial para que el
-     * usuario lo declare en ese momento. El progreso es opcional pero, si se
-     * envía, debe ser un porcentaje 0..100; nunca se infiere del tiempo.
+     * trabajado, detiene el conteo y guarda en [Sesion.progreso] el porcentaje
+     * declarado por el usuario (0..100) en ese momento; si se envía null se
+     * conserva el progreso actual. Ese valor es la única fuente de verdad del
+     * avance y nunca se infiere del tiempo.
      */
     suspend fun pausarSesion(
         id: Long,
-        progresoParcial: Int?,
+        progreso: Int?,
         ahora: LocalDateTime = LocalDateTime.now()
     ) {
         val sesion = sesionDao.getSesionById(id)
@@ -586,8 +585,8 @@ class PlannerRepository(
         require(sesion.estado == EstadoSesion.EN_MARCHA) {
             "Solo se puede pausar una sesión en marcha"
         }
-        require(progresoParcial == null || progresoParcial in 0..100) {
-            "El progreso parcial debe estar entre 0 y 100"
+        require(progreso == null || progreso in 0..100) {
+            "El progreso de la sesión debe estar entre 0 y 100"
         }
         val inicioTramo = sesion.inicioTramoActual
             ?: sesion.horaInicioReal
@@ -595,10 +594,9 @@ class PlannerRepository(
         val actualizada = sesion.copy(
             estado = EstadoSesion.PAUSADA,
             tiempoTrabajadoMinutos = sesion.tiempoTrabajadoMinutos + minutosTranscurridos(inicioTramo, ahora),
-            progresoParcial = progresoParcial,
-            // El progreso parcial declarado SOBRESCRIBE la completitud de la
-            // sesión como unidad; si no se declara nada, se conserva el actual.
-            progreso = progresoParcial ?: sesion.progreso,
+            // El progreso declarado SOBRESCRIBE el avance de la sesión; si no
+            // se declara nada, se conserva el actual.
+            progreso = progreso ?: sesion.progreso,
             inicioTramoActual = null
         )
         sesionDao.updateSesion(actualizada)
@@ -1122,9 +1120,6 @@ class PlannerRepository(
         }
         sesion.duracionPlanificadaMinutos?.let { duracion ->
             require(duracion > 0) { "La duración planificada debe ser mayor que 0 minutos" }
-        }
-        sesion.progresoParcial?.let { progreso ->
-            require(progreso in 0..100) { "El progreso parcial debe estar entre 0 y 100" }
         }
         require(sesion.progreso in 0..100) {
             "El progreso de la sesión debe estar entre 0 y 100"

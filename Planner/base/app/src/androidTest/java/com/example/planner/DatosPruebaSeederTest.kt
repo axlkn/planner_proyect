@@ -343,7 +343,7 @@ class DatosPruebaSeederTest {
         )
 
         // Automática equitativa solo con sesiones directas -> (100 + 40 + 0 + 0) / 4 = 35 %.
-        // Incluye una sesión pausada con progreso parcial 40 % y una sin programar.
+        // Incluye una sesión pausada con progreso 40 % y una sin programar.
         val exposicionFisica = crearActividad(
             nombre = "Exposición de dinámica rotacional",
             descripcion = "Presentación con demostración experimental.",
@@ -367,7 +367,7 @@ class DatosPruebaSeederTest {
             hora = hora(14),
             duracion = 60
         )
-        pausarSesion(sesionExpoDos, en(hoy, 14), progresoParcial = 40, minutosTrabajados = 20)
+        pausarSesion(sesionExpoDos, en(hoy, 14), progreso = 40, minutosTrabajados = 20)
         crearSesion(
             actividadId = exposicionFisica.id,
             fecha = hoy.plusDays(7),
@@ -710,7 +710,6 @@ class DatosPruebaSeederTest {
             sesionesExpo.count { it.estado == EstadoSesion.FINALIZADA && it.progreso == 100 }
         )
         val pausada = sesionesExpo.single { it.estado == EstadoSesion.PAUSADA }
-        assertEquals(40, pausada.progresoParcial)
         assertEquals(40, pausada.progreso)
         assertEquals(20, pausada.tiempoTrabajadoMinutos)
         assertEquals(
@@ -841,13 +840,13 @@ class DatosPruebaSeederTest {
     private suspend fun pausarSesion(
         sesion: Sesion,
         inicio: LocalDateTime,
-        progresoParcial: Int,
+        progreso: Int,
         minutosTrabajados: Int
     ) {
         repo.iniciarSesion(sesion.id, inicio)
         repo.pausarSesion(
             id = sesion.id,
-            progresoParcial = progresoParcial,
+            progreso = progreso,
             ahora = inicio.plusMinutes(minutosTrabajados.toLong())
         )
     }

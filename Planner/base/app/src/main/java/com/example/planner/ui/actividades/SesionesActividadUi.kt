@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -19,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -28,7 +30,7 @@ import com.example.planner.data.model.Sesion
 import com.example.planner.data.model.Subtarea
 import com.example.planner.ui.components.BarraProgreso
 import com.example.planner.ui.components.CampoDesplegable
-import com.example.planner.ui.components.EtiquetaEstadoSesion
+import com.example.planner.ui.components.EstadoBadge
 import com.example.planner.ui.components.SelectorFecha
 import com.example.planner.ui.components.TarjetaPlanner
 import com.example.planner.ui.components.comoFechaHora
@@ -239,7 +241,7 @@ fun TarjetaSesion(
                     textDecoration = if (finalizada) TextDecoration.LineThrough else null,
                     modifier = Modifier.weight(1f)
                 )
-                EtiquetaEstadoSesion(sesion.estado)
+                EstadoBadge(sesion.estado)
             }
             Text(
                 text = "Programación: " +
@@ -271,19 +273,6 @@ fun TarjetaSesion(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            sesion.progresoParcial?.let { progreso ->
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Progreso parcial",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    BarraProgreso(
-                        progreso = progreso,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = "Progreso de la sesión",
@@ -335,8 +324,9 @@ fun TarjetaSesion(
 }
 
 /**
- * Diálogo de pausa: único lugar donde se declara/actualiza progresoParcial.
- * Es opcional (vacío = null) y nunca se calcula a partir del tiempo trabajado.
+ * Diálogo de pausa: único lugar donde se declara/actualiza el progreso de la
+ * sesión. Es opcional (vacío = null, conserva el progreso actual) y nunca se
+ * calcula a partir del tiempo trabajado.
  */
 @Composable
 fun DialogoPausarSesion(
@@ -352,18 +342,29 @@ fun DialogoPausarSesion(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     "El tiempo trabajado se detendrá y la sesión quedará pausada. " +
-                        "Puedes indicar tu progreso parcial ahora; no se calcula solo."
+                        "Puedes indicar tu progreso ahora; no se calcula solo."
                 )
                 OutlinedTextField(
                     value = pendiente.progreso,
                     onValueChange = onProgresoChange,
-                    label = { Text("Progreso parcial (%) (opcional)") },
+                    label = { Text("Progreso (%) (opcional)") },
                     placeholder = { Text("0 a 100") },
                     singleLine = true,
                     enabled = !pendiente.guardando,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = { if (!pendiente.guardando) onConfirmar() }
+                    ),
                     isError = pendiente.error != null,
-                    supportingText = pendiente.error?.let { error -> { Text(error) } },
+                    supportingText = {
+                        Text(
+                            pendiente.error
+                                ?: "Vacío conserva el progreso actual (${pendiente.sesion.progreso} %)."
+                        )
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
             }

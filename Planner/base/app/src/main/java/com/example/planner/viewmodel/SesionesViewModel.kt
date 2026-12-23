@@ -83,7 +83,7 @@ data class FormularioSesionState(
 
 /**
  * Diálogo de pausa: es el único momento en que se puede declarar/actualizar
- * el progreso parcial. El campo se valida como entero 0..100 o vacío (null).
+ * el progreso de la sesión. El campo se valida como entero 0..100 o vacío (null).
  */
 data class PausaPendienteState(
     val sesion: Sesion,
@@ -847,14 +847,16 @@ class SesionesViewModel(
         }
     }
 
-    /** Pausar: primero se pide el progreso parcial (opcional) en un diálogo. */
+    /** Pausar: primero se pide el progreso (%) en un diálogo y se guarda en `progreso`. */
     fun pedirPausa(sesion: Sesion) {
         if (_uiState.value.pausaPendiente != null) return
         _uiState.update {
             it.copy(
                 pausaPendiente = PausaPendienteState(
                     sesion = sesion,
-                    progreso = sesion.progresoParcial?.toString().orEmpty()
+                    // El campo arranca vacío: vacío conserva el progreso actual y
+                    // evita que al teclear se concatene con el valor anterior.
+                    progreso = ""
                 )
             )
         }

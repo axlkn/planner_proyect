@@ -1,6 +1,5 @@
 package com.example.planner.ui.actividades
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -19,7 +18,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,10 +49,12 @@ import com.example.planner.ui.components.BarraProgreso
 import com.example.planner.ui.components.CampoDesplegable
 import com.example.planner.ui.components.ConfirmarEliminacionDialog
 import com.example.planner.ui.components.DialogoAjustePesos
-import com.example.planner.ui.components.EtiquetaEstado
+import com.example.planner.ui.components.EstadoBadge
+import com.example.planner.ui.components.EstadoBadgeVencida
 import com.example.planner.ui.components.EtiquetaPrioridad
-import com.example.planner.ui.components.EtiquetaVencida
 import com.example.planner.ui.components.MensajeNoEncontrado
+import com.example.planner.ui.components.SelectorEstadoActividad
+import com.example.planner.ui.components.TamanoBarraProgreso
 import com.example.planner.ui.components.TarjetaPlanner
 import com.example.planner.ui.components.comoFecha
 import com.example.planner.ui.components.comoHoras
@@ -91,6 +91,27 @@ fun ActividadDetalleScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val sesionesState by sesionesViewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val listaState = rememberLazyListState()
+
+    // Los formularios inline se insertan en la lista; si el usuario abre uno
+    // desde una tarjeta situada más abajo, hay que desplazar la lista hasta él
+    // para que el formulario quede visible. El índice se calcula con el mismo
+    // orden en que se declaran los ítems en el LazyColumn.
+    val indiceFormularioSubtarea = 2 // actividad + cabecera de subtareas
+    val indiceFormularioSesion = 2 +
+        (if (state.formulario.visible) 1 else 0) +
+        (if (state.subtareas.isEmpty() && !state.formulario.visible) 1 else 0) +
+        state.subtareas.size + 1 // + cabecera de sesiones
+    LaunchedEffect(state.formulario.visible, state.formulario.id) {
+        if (state.formulario.visible) {
+            listaState.animateScrollToItem(indiceFormularioSubtarea)
+        }
+    }
+    LaunchedEffect(sesionesState.formulario.visible, sesionesState.formulario.id) {
+        if (sesionesState.formulario.visible) {
+            listaState.animateScrollToItem(indiceFormularioSesion)
+        }
+    }
 
     // Tras confirmar la eliminación de la actividad se vuelve a la lista.
     LaunchedEffect(state.actividadEliminada) {
@@ -137,6 +158,7 @@ fun ActividadDetalleScreen(
                     if (actividad != null) {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
+                            state = listaState,
                             contentPadding = PaddingValues(20.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
@@ -340,13 +362,13 @@ private fun TarjetaActividad(
                     textDecoration = if (completada) TextDecoration.LineThrough else null,
                     modifier = Modifier.weight(1f)
                 )
-                if (vencida) EtiquetaVencida()
+                if (vencida) EstadoBadgeVencida()
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                EtiquetaEstado(actividad.estado)
+                EstadoBadge(actividad.estado)
                 EtiquetaPrioridad(actividad.prioridad)
             }
             Text(
@@ -356,7 +378,8 @@ private fun TarjetaActividad(
             )
             BarraProgreso(
                 progreso = actividad.progreso,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                tamano = TamanoBarraProgreso.GRANDE
             )
             Text(
                 text = "Fecha límite: ${actividad.fechaLimite?.comoFecha() ?: "sin fecha límite"}",
@@ -452,11 +475,10 @@ private fun FormularioSubtarea(
                 error = form.errores.prioridad,
                 textoAyuda = "La prioridad no se asigna sola: elígela tú."
             )
-            CampoDesplegable(
-                etiqueta = "Estado (manual)",
-                opciones = EstadoActividad.entries.map { it to it.etiqueta() },
-                seleccionada = form.estado,
+            SelectorEstadoActividad(
+                seleccionado = form.estado,
                 onSeleccionar = onEstadoChange,
+                etiqueta = "Estado (manual)",
                 textoAyuda = "El estado es independiente del de la actividad."
             )
             OutlinedTextField(
@@ -545,7 +567,7 @@ private fun TarjetaSubtarea(
                     textDecoration = if (completada) TextDecoration.LineThrough else null,
                     modifier = Modifier.weight(1f)
                 )
-                EtiquetaEstado(subtarea.estado)
+                EstadoBadge(subtarea.estado)
             }
             EtiquetaPrioridad(subtarea.prioridad)
             BarraProgreso(
@@ -566,20 +588,11 @@ private fun TarjetaSubtarea(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            // Chips para marcar el estado con un toque. En pantallas estrechas
-            // la fila se puede desplazar horizontalmente.
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                EstadoActividad.entries.forEach { opcion ->
-                    FilterChip(
-                        selected = subtarea.estado == opcion,
-                        onClick = { onCambiarEstado(opcion) },
-                        label = { Text(opcion.etiqueta()) }
-                    )
-                }
-            }
+            // Selector de estado con un toque: solo la opción activa lleva badge.
+            SelectorEstadoActividad(
+                seleccionado = subtarea.estado,
+                onSeleccionar = onCambiarEstado
+            )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onEditar) { Text("Editar") }
                 TextButton(
