@@ -1,0 +1,276 @@
+package com.example.planner.data
+
+import androidx.room.Database
+import androidx.room.RoomDatabase
+import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.planner.data.dao.ActividadDao
+import com.example.planner.data.dao.CicloDao
+import com.example.planner.data.dao.CursoDao
+import com.example.planner.data.dao.DisponibilidadExcepcionDao
+import com.example.planner.data.dao.DisponibilidadHabitualDao
+import com.example.planner.data.dao.SesionDao
+import com.example.planner.data.dao.SubtareaDao
+import com.example.planner.data.model.Actividad
+import com.example.planner.data.model.CicloAcademico
+import com.example.planner.data.model.Curso
+import com.example.planner.data.model.DisponibilidadExcepcion
+import com.example.planner.data.model.DisponibilidadHabitual
+import com.example.planner.data.model.IntervaloExcepcion
+import com.example.planner.data.model.IntervaloHabitual
+import com.example.planner.data.model.Sesion
+import com.example.planner.data.model.Subtarea
+
+/**
+ * Base de datos Room. Agrupa las nueve entidades, sus DAOs y los conversores
+ * de tipos (LocalDate/LocalTime/LocalDateTime <-> TEXT ISO).
+ *
+ * La instancia se crea una sola vez en PlannerApplication. Así las pruebas
+ * pueden construir una base en memoria con Room.inMemoryDatabaseBuilder sin
+ * chocar con un singleton estático.
+ *
+ * Versiones:
+ * - v2: se agregó `subtareas` (Actividad 1:N Subtarea) con [MIGRACION_1_2].
+ * - v3: se agregó `sesiones` (Actividad/Subtarea 1:N Sesion) con
+ *   [MIGRACION_2_3]. Ninguna migración borra datos: una instalación con v1 o
+ *   v2 conserva ciclos, cursos, actividades y subtareas.
+ * - v4: se agregó la disponibilidad personal (horario habitual por día de la
+ *   semana, excepciones por fecha y sus intervalos) con [MIGRACION_3_4], que
+ *   además siembra las 7 filas habituales. Sesiones y calendario conservan sus
+ *   datos y consultas.
+ * - v5: se agregó el progreso y los pesos porcentuales para el cálculo
+ *   automático de Actividad/Subtarea a partir de sus unidades, con
+ *   [MIGRACION_4_5]. Las filas existentes conservan sus datos y arrancan con
+ *   progreso 0 y sin pesos personalizados (modo equitativo).
+ *
+ * exportSchema = false: no se exporta el historial JSON de esquemas. Las
+ * migraciones están escritas a mano y Room las valida contra el esquema
+ * generado al abrir la base (si no coinciden, lanza una excepción en lugar de
+ * corromper datos).
+ */
+@Database(
+    entities = [
+        CicloAcademico::class,
+        Curso::class,
+        Actividad::class,
+        Subtarea::class,
+        Sesion::class,
+        DisponibilidadHabitual::class,
+        IntervaloHabitual::class,
+        DisponibilidadExcepcion::class,
+        IntervaloExcepcion::class
+    ],
+    version = 5,
+    exportSchema = false
+)
+@TypeConverters(Converters::class)
+abstract class AppDatabase : RoomDatabase() {
+
+    abstract fun cicloDao(): CicloDao
+    abstract fun cursoDao(): CursoDao
+    abstract fun actividadDao(): ActividadDao
+    abstract fun subtareaDao(): SubtareaDao
+    abstract fun sesionDao(): SesionDao
+    abstract fun disponibilidadHabitualDao(): DisponibilidadHabitualDao
+    abstract fun disponibilidadExcepcionDao(): DisponibilidadExcepcionDao
+
+    companion object {
+        /** Nombre del archivo Room en el almacenamiento privado de la app. */
+        const val NOMBRE_BASE_DATOS = "planner_database"
+
+        /**
+         * Migración 1 -> 2: agrega la tabla de subtareas con su FK a actividades.
+         *
+         * El SQL debe coincidir EXACTAMENTE con el que Room genera para la
+         * entidad [Subtarea] (columnas, tipos, NOT NULL, PK autogenerada, FK con
+         * ON DELETE CASCADE e índice). Room compara el esquema resultante con el
+         * esperado al abrir la base y falla si hay diferencias.
+         */
+        val MIGRACION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `subtareas` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `actividadId` INTEGER NOT NULL,
+                        `nombre` TEXT NOT NULL,
+                        `descripcion` TEXT,
+                        `estado` TEXT NOT NULL,
+                        `prioridad` TEXT NOT NULL,
+                        FOREIGN KEY(`actividadId`) REFERENCES `actividades`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_subtareas_actividadId` " +
+                        "ON `subtareas` (`actividadId`)"
+                )
+            }
+        }
+
+        /**
+         * Migración 2 -> 3: agrega la tabla de sesiones con dos FK opcionales
+         * (actividadId y subtareaId) y sus índices. La regla "una actividad O
+         * una subtarea, nunca ambas ni ninguna" no se puede imponer con una
+         * restricción simple de Room/SQLite que use FK e índices; se valida en
+         * el repositorio antes de guardar.
+         */
+        val MIGRACION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sesiones` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `actividadId` INTEGER,
+                        `subtareaId` INTEGER,
+                        `fechaHoraProgramada` TEXT,
+                        `duracionPlanificadaMinutos` INTEGER,
+                        `estado` TEXT NOT NULL,
+                        `horaInicioReal` TEXT,
+                        `horaFinEsperada` TEXT,
+                        `tiempoTrabajadoMinutos` INTEGER NOT NULL,
+                        `progresoParcial` INTEGER,
+                        `inicioTramoActual` TEXT,
+                        FOREIGN KEY(`actividadId`) REFERENCES `actividades`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(`subtareaId`) REFERENCES `subtareas`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_sesiones_actividadId` " +
+                        "ON `sesiones` (`actividadId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_sesiones_subtareaId` " +
+                        "ON `sesiones` (`subtareaId`)"
+                )
+            }
+        }
+
+        /**
+         * Migración 3 -> 4: agrega las cuatro tablas de disponibilidad
+         * personal (horario habitual por día de la semana, excepciones por
+         * fecha y sus intervalos) con sus FK ON DELETE CASCADE e índices
+         * únicos/ordinarios, y siembra las 7 filas habituales. El SQL coincide
+         * con el esquema que Room genera para las entidades de
+         * `data/model/Disponibilidad.kt`.
+         */
+        val MIGRACION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `disponibilidad_habitual` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `diaSemana` TEXT NOT NULL,
+                        `noDisponible` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_disponibilidad_habitual_diaSemana` " +
+                        "ON `disponibilidad_habitual` (`diaSemana`)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `intervalos_habituales` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `disponibilidadHabitualId` INTEGER NOT NULL,
+                        `horaInicio` TEXT NOT NULL,
+                        `horaFin` TEXT NOT NULL,
+                        FOREIGN KEY(`disponibilidadHabitualId`) REFERENCES `disponibilidad_habitual`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_intervalos_habituales_disponibilidadHabitualId` " +
+                        "ON `intervalos_habituales` (`disponibilidadHabitualId`)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `disponibilidad_excepciones` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `fecha` TEXT NOT NULL,
+                        `noDisponible` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_disponibilidad_excepciones_fecha` " +
+                        "ON `disponibilidad_excepciones` (`fecha`)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `intervalos_excepcion` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `disponibilidadExcepcionId` INTEGER NOT NULL,
+                        `horaInicio` TEXT NOT NULL,
+                        `horaFin` TEXT NOT NULL,
+                        FOREIGN KEY(`disponibilidadExcepcionId`) REFERENCES `disponibilidad_excepciones`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_intervalos_excepcion_disponibilidadExcepcionId` " +
+                        "ON `intervalos_excepcion` (`disponibilidadExcepcionId`)"
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO `disponibilidad_habitual` (`diaSemana`, `noDisponible`) VALUES
+                        ('LUNES', 0),
+                        ('MARTES', 0),
+                        ('MIERCOLES', 0),
+                        ('JUEVES', 0),
+                        ('VIERNES', 0),
+                        ('SABADO', 0),
+                        ('DOMINGO', 0)
+                    """.trimIndent()
+                )
+            }
+        }
+
+        /**
+         * Migración 4 -> 5: agrega el progreso (0..100) a actividades,
+         * subtareas y sesiones, y el peso porcentual opcional a subtareas y
+         * sesiones. Las columnas NOT NULL llevan DEFAULT 0 para que las filas
+         * existentes sean válidas; los pesos quedan NULL (modo equitativo).
+         */
+        val MIGRACION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `actividades` ADD COLUMN `progreso` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `subtareas` ADD COLUMN `progreso` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `subtareas` ADD COLUMN `pesoPorcentual` INTEGER"
+                )
+                db.execSQL(
+                    "ALTER TABLE `sesiones` ADD COLUMN `progreso` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `sesiones` ADD COLUMN `pesoPorcentual` INTEGER"
+                )
+            }
+        }
+
+        /**
+         * Lista ordenada de todas las migraciones hasta la versión actual.
+         * `PlannerApplication` la registra completa; la prueba de migraciones
+         * comprueba que encadene sin huecos. Se declara al final para que las
+         * migraciones ya estén inicializadas.
+         */
+        val MIGRACIONES: Array<Migration> = arrayOf(
+            MIGRACION_1_2,
+            MIGRACION_2_3,
+            MIGRACION_3_4,
+            MIGRACION_4_5
+        )
+    }
+}
