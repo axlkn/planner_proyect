@@ -23,6 +23,7 @@ import com.example.planner.ui.ciclos.CicloFormScreen
 import com.example.planner.ui.ciclos.CiclosScreen
 import com.example.planner.ui.cursos.CursoFormScreen
 import com.example.planner.ui.cursos.CursosScreen
+import com.example.planner.ui.cursos.HorarioCursoScreen
 import com.example.planner.ui.disponibilidad.DisponibilidadScreen
 import com.example.planner.ui.theme.LocalCambiarModoTema
 import com.example.planner.ui.theme.LocalModoTema
@@ -44,6 +45,7 @@ object Rutas {
     const val CICLO_FORM = "ciclos/form?cicloId={cicloId}"
     const val CURSOS = "ciclos/{cicloId}/cursos"
     const val CURSO_FORM = "cursos/form?cursoId={cursoId}&cicloId={cicloId}"
+    const val HORARIO_CURSO = "cursos/{cursoId}/horario"
     const val CALENDARIO = "calendario"
     const val DISPONIBILIDAD = "disponibilidad"
     const val ACTIVIDADES = "actividades?cursoId={cursoId}"
@@ -67,6 +69,8 @@ object Rutas {
 
     fun cursoForm(cursoId: Long? = null, cicloId: Long? = null): String =
         "cursos/form?$ARG_CURSO_ID=${cursoId ?: SIN_ID}&$ARG_CICLO_ID=${cicloId ?: SIN_ID}"
+
+    fun horarioCurso(cursoId: Long): String = "cursos/$cursoId/horario"
 
     fun actividades(cursoId: Long? = null): String =
         if (cursoId == null) "actividades" else "actividades?$ARG_CURSO_ID=$cursoId"
@@ -178,7 +182,19 @@ fun PlannerApp() {
                     onVolver = { navController.popBackStack() },
                     onNuevoCurso = { navController.navigate(Rutas.cursoForm(cicloId = cicloId)) },
                     onEditarCurso = { id -> navController.navigate(Rutas.cursoForm(cursoId = id)) },
-                    onVerActividades = { id -> navController.navigate(Rutas.actividades(cursoId = id)) }
+                    onVerActividades = { id -> navController.navigate(Rutas.actividades(cursoId = id)) },
+                    onVerHorario = { id -> navController.navigate(Rutas.horarioCurso(id)) }
+                )
+            }
+
+            composable(
+                route = Rutas.HORARIO_CURSO,
+                arguments = listOf(navArgument(Rutas.ARG_CURSO_ID) { type = NavType.LongType })
+            ) { entrada ->
+                val cursoId = entrada.arguments?.getLong(Rutas.ARG_CURSO_ID) ?: return@composable
+                HorarioCursoScreen(
+                    cursoId = cursoId,
+                    onVolver = { navController.popBackStack() }
                 )
             }
 

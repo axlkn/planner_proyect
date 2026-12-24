@@ -124,6 +124,11 @@ data class CalendarioUiState(
     val sesionesEnRango: List<SesionCalendario> = emptyList(),
     /** Actividades con fecha límite en el rango de la vista activa. */
     val actividadesEnRango: List<ActividadConCurso> = emptyList(),
+    /**
+     * Ocurrencias de bloques de clase derivadas para cada fecha del rango de la
+     * vista activa, ya filtradas por la vigencia del ciclo de su curso.
+     */
+    val bloquesClaseEnRango: List<BloqueClaseCalendario> = emptyList(),
     /** Sesiones sin fechaHoraProgramada (sección "Sin programar", común a todas las vistas). */
     val sesionesSinProgramar: List<SesionCalendario> = emptyList(),
     /** Actividades vencidas (fecha límite pasada y estado != COMPLETADA). */
@@ -148,7 +153,8 @@ private data class ContenidoCalendario(
     val sesiones: List<SesionCalendario>,
     val actividades: List<ActividadConCurso>,
     val sinProgramar: List<SesionCalendario>,
-    val vencidas: List<ActividadConCurso>
+    val vencidas: List<ActividadConCurso>,
+    val bloquesClase: List<BloqueClaseCalendario>
 )
 
 /** Clave que dispara las consultas: vista activa + fecha de referencia. */
@@ -217,6 +223,7 @@ class CalendarioViewModel(
                             estado.copy(
                                 sesionesEnRango = contenido.sesiones,
                                 actividadesEnRango = contenido.actividades,
+                                bloquesClaseEnRango = contenido.bloquesClase,
                                 sesionesSinProgramar = contenido.sinProgramar,
                                 actividadesVencidas = contenido.vencidas,
                                 cargando = false
@@ -236,15 +243,21 @@ class CalendarioViewModel(
             repository.observarSesionesProgramadasEnRango(inicioSesiones, finExclusivoSesiones),
             repository.observarActividadesConFechaLimiteEnRango(rango.inicio, rango.fin),
             repository.observarSesionesSinProgramar(),
-            repository.observarActividadesVencidas(hoy)
-        ) { sesiones, actividades, sinProgramar, vencidas ->
+            repository.observarActividadesVencidas(hoy),
+            repository.observarBloquesCalendarioEnRango(rango.inicio, rango.fin)
+        ) { sesiones, actividades, sinProgramar, vencidas, bloques ->
             ContenidoCalendario(
                 vista = nav.vista,
                 fechaReferencia = nav.fechaReferencia,
                 sesiones = sesiones,
                 actividades = actividades,
                 sinProgramar = sinProgramar,
-                vencidas = vencidas
+                vencidas = vencidas,
+                bloquesClase = construirBloquesClaseEnRango(
+                    bloques = bloques,
+                    inicio = rango.inicio,
+                    fin = rango.fin
+                )
             )
         }
     }
@@ -318,6 +331,7 @@ class CalendarioViewModel(
                 fechaReferencia = fechaReferencia,
                 sesionesEnRango = emptyList(),
                 actividadesEnRango = emptyList(),
+                bloquesClaseEnRango = emptyList(),
                 cargando = true
             )
         }

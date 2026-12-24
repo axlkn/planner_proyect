@@ -1,8 +1,10 @@
 package com.example.planner.viewmodel
 
 import com.example.planner.data.model.ActividadConCurso
+import com.example.planner.data.model.BloqueDeClaseCalendario
 import com.example.planner.data.model.EstadoActividad
 import com.example.planner.data.model.SesionCalendario
+import com.example.planner.data.model.aDayOfWeek
 import com.example.planner.data.model.estaVencida
 import java.time.LocalDate
 import java.time.LocalTime
@@ -46,6 +48,20 @@ fun duracionVisualMinutos(duracionPlanificadaMinutos: Int?): Int {
  */
 data class BloqueSesionCalendario(
     val sesion: SesionCalendario,
+    val dia: LocalDate,
+    val minutoInicio: Int,
+    val minutoFin: Int
+) {
+    val duracionVisualMinutos: Int get() = minutoFin - minutoInicio
+}
+
+/**
+ * Ocurrencia concreta de un bloque de clase en un día visible del calendario.
+ * No se persiste: se deriva al vuelo de (diaSemana, horaInicio, horaFin) para
+ * cada fecha del rango visible, respetando la vigencia del ciclo del curso.
+ */
+data class BloqueClaseCalendario(
+    val bloque: BloqueDeClaseCalendario,
     val dia: LocalDate,
     val minutoInicio: Int,
     val minutoFin: Int
@@ -108,6 +124,59 @@ fun construirBloquesSesionEnRango(
             .thenBy { it.sesion.sesion.id }
     )
 
+/**
+ * Deriva las ocurrencias de bloques de clase para cada fecha inclusiva entre
+ * [inicio] y [fin] (semana, día o mes).
+ *
+ * Reglas:
+ * - Un bloque solo genera ocurrencia en fechas dentro de la vigencia de su
+ *   ciclo ([BloqueDeClaseCalendario.fechaInicioCiclo]..[fechaFinCiclo]) cuyo día
+ *   de la semana coincide con el del bloque.
+ * - La franja se coloca con la misma rejilla que las sesiones: minutos desde
+ *   medianoche y un mínimo visual ([DURACION_MINIMA_VISUAL_MINUTOS]) para que
+ *   un bloque muy corto siga siendo visible, sin pasar de la medianoche.
+ * - Se ordenan por día, minuto de inicio y id del bloque para un orden estable.
+ */
+fun construirBloquesClaseEnRango(
+    bloques: List<BloqueDeClaseCalendario>,
+    inicio: LocalDate,
+    fin: LocalDate
+): List<BloqueClaseCalendario> {
+    if (fin.isBefore(inicio) || bloques.isEmpty()) return emptyList()
+    val resultado = ArrayList<BloqueClaseCalendario>()
+    var fecha = inicio
+    while (!fecha.isAfter(fin)) {
+        bloques.forEach { item ->
+            val bloque = item.bloque
+            if (fecha.isBefore(item.fechaInicioCiclo) || fecha.isAfter(item.fechaFinCiclo)) {
+                return@forEach
+            }
+            if (bloque.diaSemana.aDayOfWeek() != fecha.dayOfWeek) return@forEach
+            if (!bloque.horaInicio.isBefore(bloque.horaFin)) return@forEach
+            val inicioMinutos = minutosDesdeMedianoche(bloque.horaInicio)
+            val finReal = minutosDesdeMedianoche(bloque.horaFin)
+            val duracion = (finReal - inicioMinutos)
+                .coerceAtLeast(DURACION_MINIMA_VISUAL_MINUTOS)
+                .coerceAtMost(MINUTOS_POR_DIA - inicioMinutos)
+                .coerceAtLeast(1)
+            resultado.add(
+                BloqueClaseCalendario(
+                    bloque = item,
+                    dia = fecha,
+                    minutoInicio = inicioMinutos,
+                    minutoFin = inicioMinutos + duracion
+                )
+            )
+        }
+        fecha = fecha.plusDays(1)
+    }
+    return resultado.sortedWith(
+        compareBy<BloqueClaseCalendario> { it.dia }
+            .thenBy { it.minutoInicio }
+            .thenBy { it.bloque.bloque.id }
+    )
+}
+
 /** Formatea un minuto del día como HH:mm; 1440 (medianoche final) se muestra como 24:00. */
 fun formatearMinutoDelDia(minuto: Int): String {
     val acotado = minuto.coerceIn(0, MINUTOS_POR_DIA)
@@ -120,10 +189,19 @@ fun formatearMinutoDelDia(minuto: Int): String {
 fun textoHorarioBloque(bloque: BloqueSesionCalendario): String =
     "${formatearMinutoDelDia(bloque.minutoInicio)} – ${formatearMinutoDelDia(bloque.minutoFin)}"
 
+/** Rango horario visible de una ocurrencia de bloque de clase. */
+fun textoHorarioBloque(bloque: BloqueClaseCalendario): String =
+    "${formatearMinutoDelDia(bloque.minutoInicio)} – ${formatearMinutoDelDia(bloque.minutoFin)}"
+
 /** Agrupa los bloques por día para pintar cada columna. */
 fun agruparBloquesPorDia(
     bloques: List<BloqueSesionCalendario>
 ): Map<LocalDate, List<BloqueSesionCalendario>> = bloques.groupBy { it.dia }
+
+/** Agrupa las ocurrencias de bloques de clase por día para pintar cada columna. */
+fun agruparBloquesClasePorDia(
+    bloques: List<BloqueClaseCalendario>
+): Map<LocalDate, List<BloqueClaseCalendario>> = bloques.groupBy { it.dia }
 
 /**
  * Agrupa las actividades con fecha límite por día. Las actividades sin fecha
@@ -141,7 +219,7 @@ fun agruparActividadesPorDia(
         }
 
 /** Tipo de elemento listado en una celda del mes (solo nombre, sin horas). */
-enum class TipoItemDiaMes { ACTIVIDAD, SESION }
+enum class TipoItemDiaMes { ACTIVIDAD, SESION, BLOQUE_CLASE }
 
 /**
  * Elemento de una celda del calendario mensual. [completada] y [vencida] solo
@@ -174,12 +252,15 @@ data class ResumenDiaMes(
  *   las vencidas (fecha límite pasada y no completadas) como
  *   [ItemDiaMes.vencida]. Las actividades sin fecha límite y las sesiones sin
  *   programar no entran.
+ * - Los bloques de clase ([bloquesClase], ya derivados por fecha) se listan al
+ *   final con el nombre del curso, igual que las sesiones y sin horas.
  */
 fun construirResumenesMes(
     actividades: List<ActividadConCurso>,
     sesiones: List<SesionCalendario>,
     hoy: LocalDate,
-    maxVisiblesPorDia: Int = MAX_ITEMS_POR_DIA_MES
+    maxVisiblesPorDia: Int = MAX_ITEMS_POR_DIA_MES,
+    bloquesClase: List<BloqueClaseCalendario> = emptyList()
 ): Map<LocalDate, ResumenDiaMes> {
     val actividadesPorDia = agruparActividadesPorDia(actividades)
     val sesionesPorDia = sesiones
@@ -194,8 +275,15 @@ fun construirResumenesMes(
                     .thenBy { it.sesion.id }
             )
         }
+    val bloquesPorDia = agruparBloquesClasePorDia(bloquesClase)
+        .mapValues { (_, lista) ->
+            lista.sortedWith(
+                compareBy<BloqueClaseCalendario> { it.minutoInicio }
+                    .thenBy { it.bloque.bloque.id }
+            )
+        }
     val limite = maxVisiblesPorDia.coerceAtLeast(0)
-    val dias = actividadesPorDia.keys + sesionesPorDia.keys
+    val dias = actividadesPorDia.keys + sesionesPorDia.keys + bloquesPorDia.keys
     return dias.associateWith { dia ->
         val itemsActividad = actividadesPorDia[dia].orEmpty().map { item ->
             val actividad = item.actividad
@@ -212,7 +300,13 @@ fun construirResumenesMes(
                 texto = item.titulo
             )
         }
-        val todos = itemsActividad + itemsSesion
+        val itemsBloque = bloquesPorDia[dia].orEmpty().map { item ->
+            ItemDiaMes(
+                tipo = TipoItemDiaMes.BLOQUE_CLASE,
+                texto = item.bloque.titulo
+            )
+        }
+        val todos = itemsActividad + itemsSesion + itemsBloque
         ResumenDiaMes(
             itemsVisibles = todos.take(limite),
             restantes = (todos.size - limite).coerceAtLeast(0)

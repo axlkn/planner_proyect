@@ -2,6 +2,7 @@ package com.example.planner.viewmodel
 
 import com.example.planner.MainDispatcherRule
 import com.example.planner.data.PlannerRepository
+import com.example.planner.data.model.DiaSemana
 import com.example.planner.data.model.EstadoActividad
 import com.example.planner.data.model.EstadoSesion
 import org.junit.Assert.assertEquals
@@ -42,7 +43,8 @@ class SesionesViewModelTest {
             FakeSubtareaDao(db),
             FakeSesionDao(db),
             FakeDisponibilidadHabitualDao(db),
-            FakeDisponibilidadExcepcionDao(db)
+            FakeDisponibilidadExcepcionDao(db),
+            FakeBloqueDeClaseDao(db)
         )
     }
 
@@ -664,5 +666,161 @@ class SesionesViewModelTest {
         assertEquals(20, db.sesiones.value.first { it.id == s1.id }.pesoPorcentual)
         assertEquals(80, db.sesiones.value.first { it.id == sB.id }.pesoPorcentual)
         assertEquals(100, db.sesiones.value.first { it.id == s2.id }.pesoPorcentual)
+    }
+
+    // ------------------------------------------- Aviso sesión vs bloque (Regla 2)
+
+    @Test
+    fun `sesion programada que coincide con un bloque vigente avisa y solo guarda al confirmar`() {
+        val ciclo = db.sembrarCiclo(
+            "2026-II",
+            inicio = LocalDate.of(2026, 12, 1),
+            fin = LocalDate.of(2027, 2, 28)
+        )
+        val curso = db.sembrarCurso(ciclo.id, "Cálculo")
+        db.sembrarBloque(
+            cursoId = curso.id,
+            diaSemana = DiaSemana.MARTES,
+            horaInicio = LocalTime.of(9, 0),
+            horaFin = LocalTime.of(11, 0)
+        )
+        val actividad = db.sembrarActividad("Informe")
+        val vm = crearViewModel(actividad.id)
+
+        vm.abrirFormularioNueva()
+        vm.onFechaChange(LocalDate.of(2026, 12, 22))
+        vm.onHoraChange("10:00")
+        vm.onDuracionChange("60")
+        vm.guardarSesion()
+        vm.avanzar()
+
+        val conflicto = vm.uiState.value.conflictoBloques
+        assertNotNull(conflicto)
+        assertEquals("Cálculo", conflicto!!.conflictos.single().nombreCurso)
+        assertTrue(db.sesiones.value.isEmpty())
+        assertTrue(vm.uiState.value.formulario.visible)
+        assertFalse(vm.uiState.value.formulario.guardando)
+        assertNull(vm.uiState.value.formulario.errores.superposicion)
+
+        vm.confirmarGuardadoConBloques()
+        vm.avanzar()
+
+        assertNull(vm.uiState.value.conflictoBloques)
+        assertFalse(vm.uiState.value.formulario.visible)
+        assertEquals(1, db.sesiones.value.size)
+        assertEquals(
+            LocalDateTime.of(2026, 12, 22, 10, 0),
+            db.sesiones.value.single().fechaHoraProgramada
+        )
+    }
+
+    @Test
+    fun `cancelar el aviso de clase conserva el formulario y no guarda la sesion`() {
+        val ciclo = db.sembrarCiclo(
+            "2026-II",
+            inicio = LocalDate.of(2026, 12, 1),
+            fin = LocalDate.of(2027, 2, 28)
+        )
+        val curso = db.sembrarCurso(ciclo.id, "Cálculo")
+        db.sembrarBloque(
+            cursoId = curso.id,
+            diaSemana = DiaSemana.MARTES,
+            horaInicio = LocalTime.of(9, 0),
+            horaFin = LocalTime.of(11, 0)
+        )
+        val actividad = db.sembrarActividad("Informe")
+        val vm = crearViewModel(actividad.id)
+
+        vm.abrirFormularioNueva()
+        vm.onFechaChange(LocalDate.of(2026, 12, 22))
+        vm.onHoraChange("10:00")
+        vm.onDuracionChange("60")
+        vm.guardarSesion()
+        vm.avanzar()
+        assertNotNull(vm.uiState.value.conflictoBloques)
+
+        vm.cancelarGuardadoConBloques()
+
+        assertNull(vm.uiState.value.conflictoBloques)
+        assertTrue(vm.uiState.value.formulario.visible)
+        assertEquals("10:00", vm.uiState.value.formulario.horaProgramada)
+        assertTrue(db.sesiones.value.isEmpty())
+    }
+
+    @Test
+    fun `la superposicion con otra sesion sigue siendo bloqueante aunque haya bloque`() {
+        val ciclo = db.sembrarCiclo(
+            "2026-II",
+            inicio = LocalDate.of(2026, 12, 1),
+            fin = LocalDate.of(2027, 2, 28)
+        )
+        val curso = db.sembrarCurso(ciclo.id, "Cálculo")
+        db.sembrarBloque(
+            cursoId = curso.id,
+            diaSemana = DiaSemana.MARTES,
+            horaInicio = LocalTime.of(9, 0),
+            horaFin = LocalTime.of(11, 0)
+        )
+        val actividad = db.sembrarActividad("Informe")
+        db.sembrarSesion(
+            actividadId = actividad.id,
+            fechaHoraProgramada = LocalDateTime.of(2026, 12, 22, 10, 0),
+            duracionPlanificadaMinutos = 60
+        )
+        val vm = crearViewModel(actividad.id)
+
+        vm.abrirFormularioNueva()
+        vm.onFechaChange(LocalDate.of(2026, 12, 22))
+        vm.onHoraChange("10:30")
+        vm.onDuracionChange("30")
+        vm.guardarSesion()
+        vm.avanzar()
+
+        assertNotNull(vm.uiState.value.formulario.errores.superposicion)
+        assertNull(vm.uiState.value.conflictoBloques)
+        assertTrue(vm.uiState.value.formulario.visible)
+        assertEquals(1, db.sesiones.value.size)
+    }
+
+    @Test
+    fun `no avisa si la sesion cae fuera de la vigencia del ciclo o en otro horario`() {
+        val ciclo = db.sembrarCiclo(
+            "2026-I",
+            inicio = LocalDate.of(2026, 3, 1),
+            fin = LocalDate.of(2026, 7, 15)
+        )
+        val curso = db.sembrarCurso(ciclo.id, "Cálculo")
+        db.sembrarBloque(
+            cursoId = curso.id,
+            diaSemana = DiaSemana.MARTES,
+            horaInicio = LocalTime.of(9, 0),
+            horaFin = LocalTime.of(11, 0)
+        )
+        val actividad = db.sembrarActividad("Informe")
+        val vm = crearViewModel(actividad.id)
+
+        // Mismo día de la semana y hora, pero fuera del ciclo (diciembre).
+        vm.abrirFormularioNueva()
+        vm.onFechaChange(LocalDate.of(2026, 12, 22))
+        vm.onHoraChange("10:00")
+        vm.onDuracionChange("60")
+        vm.guardarSesion()
+        vm.avanzar()
+
+        assertNull(vm.uiState.value.conflictoBloques)
+        assertFalse(vm.uiState.value.formulario.visible)
+        assertEquals(1, db.sesiones.value.size)
+
+        // Dentro del ciclo (martes 7 de abril), pero sin coincidencia horaria.
+        vm.abrirFormularioNueva()
+        vm.onFechaChange(LocalDate.of(2026, 4, 7))
+        vm.onHoraChange("15:00")
+        vm.onDuracionChange("60")
+        vm.guardarSesion()
+        vm.avanzar()
+
+        assertNull(vm.uiState.value.conflictoBloques)
+        assertFalse(vm.uiState.value.formulario.visible)
+        assertEquals(2, db.sesiones.value.size)
     }
 }

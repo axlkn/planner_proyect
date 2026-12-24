@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.planner.data.dao.ActividadDao
+import com.example.planner.data.dao.BloqueDeClaseDao
 import com.example.planner.data.dao.CicloDao
 import com.example.planner.data.dao.CursoDao
 import com.example.planner.data.dao.DisponibilidadExcepcionDao
@@ -13,12 +14,14 @@ import com.example.planner.data.dao.DisponibilidadHabitualDao
 import com.example.planner.data.dao.SesionDao
 import com.example.planner.data.dao.SubtareaDao
 import com.example.planner.data.model.Actividad
+import com.example.planner.data.model.BloqueDeClase
 import com.example.planner.data.model.CicloAcademico
 import com.example.planner.data.model.Curso
 import com.example.planner.data.model.DiaSemana
 import com.example.planner.data.model.DisponibilidadExcepcion
 import com.example.planner.data.model.EstadoActividad
 import com.example.planner.data.model.EstadoSesion
+import com.example.planner.data.model.ModalidadBloque
 import com.example.planner.data.model.PrioridadActividad
 import com.example.planner.data.model.RangoHorario
 import com.example.planner.data.model.Sesion
@@ -57,6 +60,7 @@ class PlannerDatabaseTest {
     private lateinit var sesionDao: SesionDao
     private lateinit var disponibilidadHabitualDao: DisponibilidadHabitualDao
     private lateinit var disponibilidadExcepcionDao: DisponibilidadExcepcionDao
+    private lateinit var bloqueDeClaseDao: BloqueDeClaseDao
     private lateinit var repositorio: PlannerRepository
 
     @Before
@@ -72,6 +76,7 @@ class PlannerDatabaseTest {
         sesionDao = db.sesionDao()
         disponibilidadHabitualDao = db.disponibilidadHabitualDao()
         disponibilidadExcepcionDao = db.disponibilidadExcepcionDao()
+        bloqueDeClaseDao = db.bloqueDeClaseDao()
         repositorio = PlannerRepository(
             cicloDao,
             cursoDao,
@@ -79,7 +84,8 @@ class PlannerDatabaseTest {
             subtareaDao,
             sesionDao,
             disponibilidadHabitualDao,
-            disponibilidadExcepcionDao
+            disponibilidadExcepcionDao,
+            bloqueDeClaseDao
         )
     }
 
@@ -933,5 +939,110 @@ class PlannerDatabaseTest {
 
         assertTrue(repositorio.getSesionesProgramadasEnDiaSemana(DiaSemana.DOMINGO).isEmpty())
         assertTrue(repositorio.getSesionesProgramadasEnFecha(LocalDate.of(2026, 12, 22)).isEmpty())
+    }
+
+    // -------------------------------------------------------- Bloques de clase
+
+    @Test
+    fun bloquesDeClase_crudOrdenSolapeContextoYCascadaEnSqlite() = runBlocking {
+        val ciclo = nuevoCiclo("2026-I")
+        val algebra = nuevoCurso(ciclo.id, "Álgebra")
+        val fisica = nuevoCurso(ciclo.id, "Física")
+
+        val lunesAlgebra = repositorio.insertBloque(
+            BloqueDeClase(
+                cursoId = algebra.id,
+                diaSemana = DiaSemana.LUNES,
+                horaInicio = LocalTime.of(8, 0),
+                horaFin = LocalTime.of(10, 0),
+                modalidad = ModalidadBloque.PRESENCIAL
+            )
+        )
+        val lunesFisica = repositorio.insertBloque(
+            BloqueDeClase(
+                cursoId = fisica.id,
+                diaSemana = DiaSemana.LUNES,
+                horaInicio = LocalTime.of(9, 0),
+                horaFin = LocalTime.of(11, 0),
+                modalidad = ModalidadBloque.VIRTUAL
+            )
+        )
+        val martesAlgebra = repositorio.insertBloque(
+            BloqueDeClase(
+                cursoId = algebra.id,
+                diaSemana = DiaSemana.MARTES,
+                horaInicio = LocalTime.of(8, 0),
+                horaFin = LocalTime.of(9, 0)
+            )
+        )
+
+        // Listado por curso ordenado por día y hora.
+        assertEquals(
+            listOf(lunesAlgebra, martesAlgebra),
+            repositorio.getBloquesDeCurso(algebra.id).map { it.id }
+        )
+
+        // Consulta SQL de solapes: mismo día, intervalo semiabierto y exclusión del propio bloque.
+        val solapados = bloqueDeClaseDao.getBloquesSolapadosEnHorario(
+            diaSemana = DiaSemana.LUNES,
+            horaInicio = LocalTime.of(9, 0),
+            horaFin = LocalTime.of(10, 0),
+            excluirBloqueId = lunesAlgebra
+        )
+        assertEquals(listOf(lunesFisica), solapados.map { it.bloque.id })
+        // Contiguo (empieza justo al terminar el bloque de Física a las 11:00) no es solape.
+        assertTrue(
+            bloqueDeClaseDao.getBloquesSolapadosEnHorario(
+                diaSemana = DiaSemana.LUNES,
+                horaInicio = LocalTime.of(11, 0),
+                horaFin = LocalTime.of(12, 0),
+                excluirBloqueId = -1L
+            ).isEmpty()
+        )
+
+        // Contexto (nombre de curso + vigencia) y filtro por rango de fechas.
+        val enRango = repositorio.observarBloquesCalendarioEnRango(
+            LocalDate.of(2026, 3, 1),
+            LocalDate.of(2026, 3, 31)
+        ).first()
+        assertEquals(3, enRango.size)
+        assertEquals("Álgebra", enRango.first { it.bloque.id == lunesAlgebra }.nombreCurso)
+        assertEquals(LocalDate.of(2026, 3, 1), enRango.first().fechaInicioCiclo)
+        assertTrue(
+            repositorio.observarBloquesCalendarioEnRango(
+                LocalDate.of(2026, 8, 1),
+                LocalDate.of(2026, 8, 31)
+            ).first().isEmpty()
+        )
+
+        // Editar conserva el id y actualiza la modalidad.
+        val editado = repositorio.getBloqueById(lunesAlgebra)!!.copy(modalidad = null)
+        repositorio.updateBloque(editado)
+        assertNull(repositorio.getBloqueById(lunesAlgebra)?.modalidad)
+
+        // FK: un bloque con curso inexistente se rechaza.
+        assertThrows(SQLiteConstraintException::class.java) {
+            runBlocking {
+                repositorio.insertBloque(
+                    BloqueDeClase(
+                        cursoId = 999L,
+                        diaSemana = DiaSemana.LUNES,
+                        horaInicio = LocalTime.of(8, 0),
+                        horaFin = LocalTime.of(9, 0)
+                    )
+                )
+            }
+        }
+
+        // Borrar el curso elimina sus bloques en cascada y conserva los del otro.
+        repositorio.eliminarCurso(algebra)
+        assertNull(repositorio.getBloqueById(lunesAlgebra))
+        assertNull(repositorio.getBloqueById(martesAlgebra))
+        assertEquals(lunesFisica, repositorio.getBloqueById(lunesFisica)?.id)
+
+        // Borrar el ciclo restante también elimina sus bloques en cascada.
+        repositorio.eliminarCiclo(ciclo)
+        assertNull(repositorio.getBloqueById(lunesFisica))
+        assertTrue(repositorio.getBloquesCalendario().isEmpty())
     }
 }

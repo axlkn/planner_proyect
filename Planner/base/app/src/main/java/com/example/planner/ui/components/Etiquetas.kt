@@ -4,13 +4,16 @@ import com.example.planner.data.ResumenEliminacionActividad
 import com.example.planner.data.ResumenEliminacionCiclo
 import com.example.planner.data.ResumenEliminacionCurso
 import com.example.planner.data.ResumenEliminacionSubtarea
+import com.example.planner.data.model.BloqueDeClase
 import com.example.planner.data.model.DiaSemana
 import com.example.planner.data.model.EstadoActividad
 import com.example.planner.data.model.EstadoSesion
+import com.example.planner.data.model.ModalidadBloque
 import com.example.planner.data.model.RangoHorario
 import com.example.planner.data.model.PrioridadActividad
 import com.example.planner.data.model.Sesion
 import com.example.planner.data.model.TipoActividad
+import java.time.LocalTime
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -72,9 +75,21 @@ fun DiaSemana.etiqueta(): String = when (this) {
 
 private val FORMATO_HORA: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
+/** "08:00" para mostrar una hora local. */
+fun LocalTime.comoHora(): String = format(FORMATO_HORA)
+
 /** "08:00–10:00" para mostrar una franja de disponibilidad. */
 fun RangoHorario.comoRangoHorario(): String =
     "${horaInicio.format(FORMATO_HORA)}–${horaFin.format(FORMATO_HORA)}"
+
+/** "08:00–10:00" para mostrar el horario de un bloque de clase. */
+fun BloqueDeClase.comoRangoHorario(): String =
+    "${horaInicio.format(FORMATO_HORA)}–${horaFin.format(FORMATO_HORA)}"
+
+fun ModalidadBloque.etiqueta(): String = when (this) {
+    ModalidadBloque.PRESENCIAL -> "Presencial"
+    ModalidadBloque.VIRTUAL -> "Virtual"
+}
 
 /** Une las franjas de un día en una línea legible. */
 fun List<RangoHorario>.comoListaHorarios(): String =

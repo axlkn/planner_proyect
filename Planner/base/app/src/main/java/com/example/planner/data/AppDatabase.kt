@@ -6,6 +6,7 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.planner.data.dao.ActividadDao
+import com.example.planner.data.dao.BloqueDeClaseDao
 import com.example.planner.data.dao.CicloDao
 import com.example.planner.data.dao.CursoDao
 import com.example.planner.data.dao.DisponibilidadExcepcionDao
@@ -13,6 +14,7 @@ import com.example.planner.data.dao.DisponibilidadHabitualDao
 import com.example.planner.data.dao.SesionDao
 import com.example.planner.data.dao.SubtareaDao
 import com.example.planner.data.model.Actividad
+import com.example.planner.data.model.BloqueDeClase
 import com.example.planner.data.model.CicloAcademico
 import com.example.planner.data.model.Curso
 import com.example.planner.data.model.DisponibilidadExcepcion
@@ -23,7 +25,7 @@ import com.example.planner.data.model.Sesion
 import com.example.planner.data.model.Subtarea
 
 /**
- * Base de datos Room. Agrupa las nueve entidades, sus DAOs y los conversores
+ * Base de datos Room. Agrupa las diez entidades, sus DAOs y los conversores
  * de tipos (LocalDate/LocalTime/LocalDateTime <-> TEXT ISO).
  *
  * La instancia se crea una sola vez en PlannerApplication. Así las pruebas
@@ -47,6 +49,9 @@ import com.example.planner.data.model.Subtarea
  *   [MIGRACION_5_6]: `progreso` queda como única fuente de verdad del avance
  *   de una sesión. Las filas existentes conservan todos sus datos (incluido su
  *   `progreso`).
+ * - v7: se agrega `bloques_de_clase` (bloques recurrentes por curso) con
+ *   [MIGRACION_6_7]. Ninguna migración borra datos: los cursos existentes
+ *   simplemente pueden tener cero bloques.
  *
  * exportSchema = false: no se exporta el historial JSON de esquemas. Las
  * migraciones están escritas a mano y Room las valida contra el esquema
@@ -63,9 +68,10 @@ import com.example.planner.data.model.Subtarea
         DisponibilidadHabitual::class,
         IntervaloHabitual::class,
         DisponibilidadExcepcion::class,
-        IntervaloExcepcion::class
+        IntervaloExcepcion::class,
+        BloqueDeClase::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -78,6 +84,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun sesionDao(): SesionDao
     abstract fun disponibilidadHabitualDao(): DisponibilidadHabitualDao
     abstract fun disponibilidadExcepcionDao(): DisponibilidadExcepcionDao
+    abstract fun bloqueDeClaseDao(): BloqueDeClaseDao
 
     companion object {
         /** Nombre del archivo Room en el almacenamiento privado de la app. */
@@ -327,6 +334,34 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
+         * Migración 6 -> 7: agrega la tabla `bloques_de_clase` con FK al curso
+         * ON DELETE CASCADE y su índice. El SQL coincide con el esquema generado
+         * por Room para [BloqueDeClase]. No transforma ni borra filas previas.
+         */
+        val MIGRACION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `bloques_de_clase` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `cursoId` INTEGER NOT NULL,
+                        `diaSemana` TEXT NOT NULL,
+                        `horaInicio` TEXT NOT NULL,
+                        `horaFin` TEXT NOT NULL,
+                        `modalidad` TEXT,
+                        FOREIGN KEY(`cursoId`) REFERENCES `cursos`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_bloques_de_clase_cursoId` " +
+                        "ON `bloques_de_clase` (`cursoId`)"
+                )
+            }
+        }
+
+        /**
          * Lista ordenada de todas las migraciones hasta la versión actual.
          * `PlannerApplication` la registra completa; la prueba de migraciones
          * comprueba que encadene sin huecos. Se declara al final para que las
@@ -337,7 +372,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRACION_2_3,
             MIGRACION_3_4,
             MIGRACION_4_5,
-            MIGRACION_5_6
+            MIGRACION_5_6,
+            MIGRACION_6_7
         )
     }
 }

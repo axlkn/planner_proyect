@@ -35,7 +35,8 @@ class PlannerApplication : Application() {
             subtareaDao = database.subtareaDao(),
             sesionDao = database.sesionDao(),
             disponibilidadHabitualDao = database.disponibilidadHabitualDao(),
-            disponibilidadExcepcionDao = database.disponibilidadExcepcionDao()
+            disponibilidadExcepcionDao = database.disponibilidadExcepcionDao(),
+            bloqueDeClaseDao = database.bloqueDeClaseDao()
         )
     }
 }

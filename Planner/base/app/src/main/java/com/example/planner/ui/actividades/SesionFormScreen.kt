@@ -27,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.planner.ui.components.DialogoAjustePesos
+import com.example.planner.ui.components.DialogoConflictoHorario
+import com.example.planner.ui.components.comoFechaHora
 import com.example.planner.ui.plannerViewModel
 import com.example.planner.viewmodel.SesionesViewModel
 import java.time.LocalDateTime
@@ -130,6 +132,22 @@ fun SesionFormScreen(
             onEquitativo = viewModel::onDialogoPesosEquitativo,
             onConfirmar = viewModel::confirmarDialogoPesos,
             onCancelar = viewModel::cancelarDialogoPesos
+        )
+    }
+
+    state.conflictoBloques?.let { conflicto ->
+        val fechaHora = conflicto.sesion.fechaHoraProgramada
+        val cuando = fechaHora?.let { " para el ${it.comoFechaHora()}" }.orEmpty()
+        DialogoConflictoHorario(
+            titulo = "Coincide con una clase",
+            mensaje = "La sesión$cuando coincide en horario con " +
+                (if (conflicto.conflictos.size == 1) "un bloque de clase"
+                else "${conflicto.conflictos.size} bloques de clase") +
+                ". Puedes guardarla igualmente o cambiar el horario.",
+            conflictos = conflicto.conflictos,
+            guardando = state.formulario.guardando,
+            onConfirmar = viewModel::confirmarGuardadoConBloques,
+            onCancelar = viewModel::cancelarGuardadoConBloques
         )
     }
 }

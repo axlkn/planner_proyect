@@ -1,6 +1,7 @@
 package com.example.planner.data
 
 import com.example.planner.data.dao.ActividadDao
+import com.example.planner.data.dao.BloqueDeClaseDao
 import com.example.planner.data.dao.CicloDao
 import com.example.planner.data.dao.CursoDao
 import com.example.planner.data.dao.DisponibilidadExcepcionDao
@@ -9,6 +10,8 @@ import com.example.planner.data.dao.SesionDao
 import com.example.planner.data.dao.SubtareaDao
 import com.example.planner.data.model.Actividad
 import com.example.planner.data.model.ActividadConCurso
+import com.example.planner.data.model.BloqueDeClase
+import com.example.planner.data.model.BloqueDeClaseCalendario
 import com.example.planner.data.model.CicloAcademico
 import com.example.planner.data.model.Curso
 import com.example.planner.data.model.CursoConCiclo
@@ -23,6 +26,8 @@ import com.example.planner.data.model.Sesion
 import com.example.planner.data.model.SesionCalendario
 import com.example.planner.data.model.Subtarea
 import com.example.planner.data.model.UnidadProgreso
+import com.example.planner.data.model.bloquesEnConflictoConBloque
+import com.example.planner.data.model.bloquesEnConflictoConSesion
 import com.example.planner.data.model.calcularProgresoUnidades
 import com.example.planner.data.model.seSuperponeCon
 import com.example.planner.data.model.validarPesos
@@ -131,7 +136,8 @@ class PlannerRepository(
     private val subtareaDao: SubtareaDao,
     private val sesionDao: SesionDao,
     private val disponibilidadHabitualDao: DisponibilidadHabitualDao,
-    private val disponibilidadExcepcionDao: DisponibilidadExcepcionDao
+    private val disponibilidadExcepcionDao: DisponibilidadExcepcionDao,
+    private val bloqueDeClaseDao: BloqueDeClaseDao
 ) {
 
     // ------------------------------------------------------------------ Ciclos
@@ -180,6 +186,89 @@ class PlannerRepository(
     }
 
     suspend fun eliminarCurso(curso: Curso) = cursoDao.deleteCurso(curso)
+
+    /** Ciclo vigente de un curso (vía Curso -> CicloAcademico). */
+    suspend fun getCicloDeCurso(cursoId: Long): CicloAcademico? {
+        val curso = cursoDao.getCursoById(cursoId) ?: return null
+        return cicloDao.getCicloById(curso.cicloId)
+    }
+
+    // ---------------------------------------------------------- Bloques de clase
+    // Un curso puede tener cero, uno o varios bloques recurrentes. No hay
+    // personalización semanal en esta entrega: la vigencia se deriva del ciclo
+    // del curso al detectar solapes y al dibujar el calendario.
+
+    fun observarBloquesDeCurso(cursoId: Long): Flow<List<BloqueDeClase>> =
+        bloqueDeClaseDao.observarBloquesDeCurso(cursoId)
+
+    suspend fun getBloquesDeCurso(cursoId: Long): List<BloqueDeClase> =
+        bloqueDeClaseDao.getBloquesDeCurso(cursoId)
+
+    suspend fun getBloqueById(id: Long): BloqueDeClase? =
+        bloqueDeClaseDao.getBloqueById(id)
+
+    suspend fun insertBloque(bloque: BloqueDeClase): Long =
+        bloqueDeClaseDao.insertBloque(normalizar(bloque))
+
+    suspend fun updateBloque(bloque: BloqueDeClase) =
+        bloqueDeClaseDao.updateBloque(normalizar(bloque))
+
+    /** Al borrar un curso, SQLite elimina sus bloques en cascada. */
+    suspend fun eliminarBloque(bloque: BloqueDeClase) =
+        bloqueDeClaseDao.deleteBloque(bloque)
+
+    /**
+     * Aviso de solape horario de un bloque al crearlo ([BloqueDeClase.id] = 0)
+     * o editarlo (su id actual): revisa TODOS los cursos, incluido el propio
+     * (Reglas 1 y 3), y solo considera conflictivos los bloques cuyos ciclos
+     * comparten alguna fecha real con el día del bloque. Nunca impide guardar.
+     */
+    suspend fun buscarBloquesEnConflicto(
+        bloque: BloqueDeClase
+    ): List<BloqueDeClaseCalendario> {
+        require(bloque.horaInicio.isBefore(bloque.horaFin)) {
+            "La hora de fin del bloque debe ser posterior a la hora de inicio"
+        }
+        val cicloPropio = getCicloDeCurso(bloque.cursoId) ?: return emptyList()
+        val candidatos = bloqueDeClaseDao.getBloquesSolapadosEnHorario(
+            diaSemana = bloque.diaSemana,
+            horaInicio = bloque.horaInicio,
+            horaFin = bloque.horaFin,
+            excluirBloqueId = bloque.id
+        )
+        return bloquesEnConflictoConBloque(bloque.diaSemana, cicloPropio, candidatos)
+    }
+
+    /**
+     * Aviso de solape de una sesión programada con bloques de clase (Regla 2).
+     * Revisa todos los bloques de todos los cursos vigentes en la fecha de la
+     * sesión. Es informativo: la validación bloqueante de sesión contra sesión
+     * ([validarSinSuperposicion]) no cambia.
+     */
+    suspend fun buscarBloquesEnConflictoConSesion(
+        fechaHoraProgramada: LocalDateTime,
+        duracionMinutos: Int?
+    ): List<BloqueDeClaseCalendario> = bloquesEnConflictoConSesion(
+        bloques = bloqueDeClaseDao.getBloquesConContexto(),
+        fechaHoraProgramada = fechaHoraProgramada,
+        duracionMinutos = duracionMinutos
+    )
+
+    /**
+     * Bloques con nombre de curso y vigencia del ciclo cuyos ciclos se solapan
+     * con [inicio]..[fin]. El ViewModel deriva las ocurrencias por fecha.
+     */
+    fun observarBloquesCalendarioEnRango(
+        inicio: LocalDate,
+        fin: LocalDate
+    ): Flow<List<BloqueDeClaseCalendario>> =
+        bloqueDeClaseDao.observarBloquesConContextoEnRango(inicio, fin)
+
+    suspend fun getBloquesCalendario(): List<BloqueDeClaseCalendario> =
+        bloqueDeClaseDao.getBloquesConContexto()
+
+    suspend fun getBloqueCalendarioById(id: Long): BloqueDeClaseCalendario? =
+        bloqueDeClaseDao.getBloqueConContextoById(id)
 
     // -------------------------------------------------------------- Actividades
 
@@ -1070,6 +1159,16 @@ class PlannerRepository(
         return curso.copy(nombre = nombre)
     }
 
+    private fun normalizar(bloque: BloqueDeClase): BloqueDeClase {
+        require(bloque.cursoId > 0) {
+            "El bloque de clase debe pertenecer a un curso existente"
+        }
+        require(bloque.horaInicio.isBefore(bloque.horaFin)) {
+            "La hora de fin del bloque debe ser posterior a la hora de inicio"
+        }
+        return bloque
+    }
+
     private fun normalizar(actividad: Actividad): Actividad {
         val nombre = actividad.nombre.trim()
         require(nombre.isNotEmpty()) { "El nombre de la actividad es obligatorio" }
@@ -1134,6 +1233,13 @@ class PlannerRepository(
         }
         return sesion
     }
+
+    /**
+     * Expone la validación bloqueante de sesión contra sesión para que el
+     * ViewModel pueda comprobarla antes de mostrar avisos no bloqueantes de
+     * bloques de clase. El guardado real la vuelve a aplicar siempre.
+     */
+    suspend fun validarSesionSinSuperposicion(sesion: Sesion) = validarSinSuperposicion(sesion)
 
     private suspend fun validarSinSuperposicion(sesion: Sesion) {
         if (sesion.fechaHoraProgramada == null || sesion.duracionPlanificadaMinutos == null) return

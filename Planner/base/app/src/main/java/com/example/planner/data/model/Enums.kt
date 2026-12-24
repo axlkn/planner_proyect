@@ -40,3 +40,11 @@ enum class EstadoSesion {
 enum class DiaSemana {
     LUNES, MARTES, MIERCOLES, JUEVES, VIERNES, SABADO, DOMINGO
 }
+
+/**
+ * Modalidad opcional de un bloque de clase. Se persiste por nombre; `null`
+ * significa "sin modalidad indicada".
+ */
+enum class ModalidadBloque {
+    PRESENCIAL, VIRTUAL
+}

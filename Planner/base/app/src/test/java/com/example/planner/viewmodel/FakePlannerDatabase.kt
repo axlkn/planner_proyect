@@ -1,6 +1,7 @@
 package com.example.planner.viewmodel
 
 import com.example.planner.data.dao.ActividadDao
+import com.example.planner.data.dao.BloqueDeClaseDao
 import com.example.planner.data.dao.CicloDao
 import com.example.planner.data.dao.CursoDao
 import com.example.planner.data.dao.DisponibilidadExcepcionDao
@@ -9,6 +10,8 @@ import com.example.planner.data.dao.SesionDao
 import com.example.planner.data.dao.SubtareaDao
 import com.example.planner.data.model.Actividad
 import com.example.planner.data.model.ActividadConCurso
+import com.example.planner.data.model.BloqueDeClase
+import com.example.planner.data.model.BloqueDeClaseCalendario
 import com.example.planner.data.model.CicloAcademico
 import com.example.planner.data.model.Curso
 import com.example.planner.data.model.CursoConCiclo
@@ -21,6 +24,7 @@ import com.example.planner.data.model.EstadoActividad
 import com.example.planner.data.model.EstadoSesion
 import com.example.planner.data.model.IntervaloExcepcion
 import com.example.planner.data.model.IntervaloHabitual
+import com.example.planner.data.model.ModalidadBloque
 import com.example.planner.data.model.PrioridadActividad
 import com.example.planner.data.model.Sesion
 import com.example.planner.data.model.SesionCalendario
@@ -56,6 +60,7 @@ class FakePlannerDatabase {
     val intervalosHabituales = MutableStateFlow<List<IntervaloHabitual>>(emptyList())
     val disponibilidadExcepciones = MutableStateFlow<List<DisponibilidadExcepcion>>(emptyList())
     val intervalosExcepcion = MutableStateFlow<List<IntervaloExcepcion>>(emptyList())
+    val bloquesDeClase = MutableStateFlow<List<BloqueDeClase>>(emptyList())
 
     private var siguienteCicloId = 1L
     private var siguienteCursoId = 1L
@@ -66,6 +71,7 @@ class FakePlannerDatabase {
     private var siguienteIntervaloHabitualId = 1L
     private var siguienteExcepcionId = 1L
     private var siguienteIntervaloExcepcionId = 1L
+    private var siguienteBloqueId = 1L
 
     fun sembrarCiclo(
         nombre: String,
@@ -141,6 +147,53 @@ class FakePlannerDatabase {
         return sesion.copy(id = insertSesion(sesion))
     }
 
+    fun sembrarBloque(
+        cursoId: Long,
+        diaSemana: DiaSemana,
+        horaInicio: LocalTime,
+        horaFin: LocalTime,
+        modalidad: ModalidadBloque? = null
+    ): BloqueDeClase {
+        val bloque = BloqueDeClase(
+            cursoId = cursoId,
+            diaSemana = diaSemana,
+            horaInicio = horaInicio,
+            horaFin = horaFin,
+            modalidad = modalidad
+        )
+        return bloque.copy(id = insertBloque(bloque))
+    }
+
+    fun insertBloque(bloque: BloqueDeClase): Long {
+        val id = siguienteBloqueId++
+        bloquesDeClase.update { it + bloque.copy(id = id) }
+        return id
+    }
+
+    fun updateBloque(bloque: BloqueDeClase) {
+        bloquesDeClase.update { lista -> lista.map { if (it.id == bloque.id) bloque else it } }
+    }
+
+    fun deleteBloque(id: Long) {
+        bloquesDeClase.update { lista -> lista.filterNot { it.id == id } }
+    }
+
+    fun bloquesConContexto(): List<BloqueDeClaseCalendario> =
+        bloquesDeClase.value.mapNotNull { bloque ->
+            val curso = cursos.value.firstOrNull { it.id == bloque.cursoId } ?: return@mapNotNull null
+            val ciclo = ciclos.value.firstOrNull { it.id == curso.cicloId } ?: return@mapNotNull null
+            BloqueDeClaseCalendario(
+                bloque = bloque,
+                nombreCurso = curso.nombre,
+                fechaInicioCiclo = ciclo.fechaInicio,
+                fechaFinCiclo = ciclo.fechaFin
+            )
+        }.sortedWith(
+            compareBy<BloqueDeClaseCalendario> { it.bloque.diaSemana.ordinal }
+                .thenBy { it.bloque.horaInicio }
+                .thenBy { it.bloque.id }
+        )
+
     fun insertCiclo(ciclo: CicloAcademico): Long {
         val id = siguienteCicloId++
         ciclos.update { it + ciclo.copy(id = id) }
@@ -167,6 +220,7 @@ class FakePlannerDatabase {
         borrarSesionesDe(actividadesEliminadas, subtareasEliminadas)
         subtareas.update { lista -> lista.filterNot { it.actividadId in actividadesEliminadas } }
         actividades.update { lista -> lista.filterNot { it.cursoId != null && it.cursoId in cursosDelCiclo } }
+        bloquesDeClase.update { lista -> lista.filterNot { it.cursoId in cursosDelCiclo } }
         cursos.update { lista -> lista.filterNot { it.cicloId == id } }
         ciclos.update { lista -> lista.filterNot { it.id == id } }
     }
@@ -193,6 +247,7 @@ class FakePlannerDatabase {
         borrarSesionesDe(actividadesEliminadas, subtareasEliminadas)
         subtareas.update { lista -> lista.filterNot { it.actividadId in actividadesEliminadas } }
         actividades.update { lista -> lista.filterNot { it.cursoId == id } }
+        bloquesDeClase.update { lista -> lista.filterNot { it.cursoId == id } }
         cursos.update { lista -> lista.filterNot { it.id == id } }
     }
 
@@ -715,6 +770,62 @@ class FakeSesionDao(private val db: FakePlannerDatabase) : SesionDao {
                 .thenBy { it.fechaHoraProgramada }
                 .thenBy { it.id }
         )
+}
+
+class FakeBloqueDeClaseDao(private val db: FakePlannerDatabase) : BloqueDeClaseDao {
+
+    override fun observarBloquesDeCurso(cursoId: Long): Flow<List<BloqueDeClase>> =
+        db.bloquesDeClase.map { lista -> lista.deCurso(cursoId) }
+
+    override suspend fun getBloquesDeCurso(cursoId: Long): List<BloqueDeClase> =
+        db.bloquesDeClase.value.deCurso(cursoId)
+
+    override suspend fun getBloqueById(id: Long): BloqueDeClase? =
+        db.bloquesDeClase.value.firstOrNull { it.id == id }
+
+    override fun observarBloquesConContextoEnRango(
+        inicio: LocalDate,
+        fin: LocalDate
+    ): Flow<List<BloqueDeClaseCalendario>> =
+        combine(db.bloquesDeClase, db.cursos, db.ciclos) { _, _, _ ->
+            db.bloquesConContexto().filter {
+                !it.fechaInicioCiclo.isAfter(fin) && !it.fechaFinCiclo.isBefore(inicio)
+            }
+        }
+
+    override suspend fun getBloquesConContexto(): List<BloqueDeClaseCalendario> =
+        db.bloquesConContexto()
+
+    override suspend fun getBloqueConContextoById(id: Long): BloqueDeClaseCalendario? =
+        db.bloquesConContexto().firstOrNull { it.bloque.id == id }
+
+    override suspend fun getBloquesSolapadosEnHorario(
+        diaSemana: DiaSemana,
+        horaInicio: LocalTime,
+        horaFin: LocalTime,
+        excluirBloqueId: Long
+    ): List<BloqueDeClaseCalendario> =
+        db.bloquesConContexto()
+            .filter {
+                val b = it.bloque
+                b.id != excluirBloqueId &&
+                    b.diaSemana == diaSemana &&
+                    b.horaInicio.isBefore(horaFin) &&
+                    b.horaFin.isAfter(horaInicio)
+            }
+            .sortedWith(compareBy<BloqueDeClaseCalendario> { it.bloque.horaInicio }.thenBy { it.bloque.id })
+
+    override suspend fun insertBloque(bloque: BloqueDeClase): Long = db.insertBloque(bloque)
+    override suspend fun updateBloque(bloque: BloqueDeClase) = db.updateBloque(bloque)
+    override suspend fun deleteBloque(bloque: BloqueDeClase) = db.deleteBloque(bloque.id)
+
+    private fun List<BloqueDeClase>.deCurso(cursoId: Long): List<BloqueDeClase> =
+        filter { it.cursoId == cursoId }
+            .sortedWith(
+                compareBy<BloqueDeClase> { it.diaSemana.ordinal }
+                    .thenBy { it.horaInicio }
+                    .thenBy { it.id }
+            )
 }
 
 class FakeDisponibilidadHabitualDao(private val db: FakePlannerDatabase) : DisponibilidadHabitualDao() {

@@ -132,7 +132,11 @@ class Migracion4a5Test {
         AppDatabase::class.java,
         nombreBase
     )
-        .addMigrations(AppDatabase.MIGRACION_4_5, AppDatabase.MIGRACION_5_6)
+        .addMigrations(
+            AppDatabase.MIGRACION_4_5,
+            AppDatabase.MIGRACION_5_6,
+            AppDatabase.MIGRACION_6_7
+        )
         .allowMainThreadQueries()
         .build()
         .also { db = it }
@@ -140,7 +144,7 @@ class Migracion4a5Test {
     @Test
     fun migracionesRegistradas_encadenanTodasLasVersionesHastaLaActual() {
         assertEquals(
-            listOf(1 to 2, 2 to 3, 3 to 4, 4 to 5, 5 to 6),
+            listOf(1 to 2, 2 to 3, 3 to 4, 4 to 5, 5 to 6, 6 to 7),
             AppDatabase.MIGRACIONES.map { it.startVersion to it.endVersion }
         )
     }
@@ -180,7 +184,8 @@ class Migracion4a5Test {
             base.subtareaDao(),
             base.sesionDao(),
             base.disponibilidadHabitualDao(),
-            base.disponibilidadExcepcionDao()
+            base.disponibilidadExcepcionDao(),
+            base.bloqueDeClaseDao()
         )
 
         // Los campos nuevos aceptan escritura y el cálculo funciona tras migrar:

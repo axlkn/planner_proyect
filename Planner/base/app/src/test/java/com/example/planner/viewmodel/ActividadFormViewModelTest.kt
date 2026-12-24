@@ -27,7 +27,7 @@ class ActividadFormViewModelTest {
     @Before
     fun setUp() {
         db = FakePlannerDatabase()
-        repositorio = PlannerRepository(FakeCicloDao(db), FakeCursoDao(db), FakeActividadDao(db), FakeSubtareaDao(db), FakeSesionDao(db), FakeDisponibilidadHabitualDao(db), FakeDisponibilidadExcepcionDao(db))
+        repositorio = PlannerRepository(FakeCicloDao(db), FakeCursoDao(db), FakeActividadDao(db), FakeSubtareaDao(db), FakeSesionDao(db), FakeDisponibilidadHabitualDao(db), FakeDisponibilidadExcepcionDao(db), FakeBloqueDeClaseDao(db))
     }
 
     private fun flush() = mainDispatcherRule.scheduler.advanceUntilIdle()

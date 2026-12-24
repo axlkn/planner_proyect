@@ -63,6 +63,7 @@ import com.example.planner.ui.navigation.BarraNavegacion
 import com.example.planner.ui.navigation.Seccion
 import com.example.planner.ui.plannerViewModel
 import com.example.planner.ui.theme.PlannerTheme
+import com.example.planner.viewmodel.BloqueClaseCalendario
 import com.example.planner.viewmodel.BloqueSesionCalendario
 import com.example.planner.viewmodel.CalendarioUiState
 import com.example.planner.viewmodel.CalendarioViewModel
@@ -73,6 +74,7 @@ import com.example.planner.viewmodel.SemanaCalendario
 import com.example.planner.viewmodel.TipoItemDiaMes
 import com.example.planner.viewmodel.VistaCalendario
 import com.example.planner.viewmodel.agruparActividadesPorDia
+import com.example.planner.viewmodel.agruparBloquesClasePorDia
 import com.example.planner.viewmodel.agruparBloquesPorDia
 import com.example.planner.viewmodel.construirBloquesSesion
 import com.example.planner.viewmodel.construirResumenesMes
@@ -321,6 +323,9 @@ private fun VistaSemana(
     val bloquesPorDia = remember(state.sesionesEnRango, state.semana) {
         agruparBloquesPorDia(construirBloquesSesion(state.sesionesEnRango, state.semana))
     }
+    val bloquesClasePorDia = remember(state.bloquesClaseEnRango) {
+        agruparBloquesClasePorDia(state.bloquesClaseEnRango)
+    }
     val actividadesPorDia = remember(state.actividadesEnRango) {
         agruparActividadesPorDia(state.actividadesEnRango)
     }
@@ -359,6 +364,7 @@ private fun VistaSemana(
                     ColumnaDia(
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         dia = dia,
+                        bloquesClase = bloquesClasePorDia[dia].orEmpty(),
                         bloques = bloquesPorDia[dia].orEmpty(),
                         onCrearSesionEn = onCrearSesionEn,
                         onAbrirActividad = onAbrirActividad
@@ -515,6 +521,7 @@ private fun VistaDia(
                 ColumnaDia(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     dia = dia,
+                    bloquesClase = state.bloquesClaseEnRango,
                     bloques = bloques,
                     onCrearSesionEn = onCrearSesionEn,
                     onAbrirActividad = onAbrirActividad,
@@ -552,6 +559,7 @@ private fun ColumnaDia(
     bloques: List<BloqueSesionCalendario>,
     onCrearSesionEn: (LocalDateTime) -> Unit,
     onAbrirActividad: (Long) -> Unit,
+    bloquesClase: List<BloqueClaseCalendario> = emptyList(),
     altoHora: Dp = ALTO_HORA,
     detallada: Boolean = false
 ) {
@@ -573,6 +581,24 @@ private fun ColumnaDia(
                         }
                 )
             }
+        }
+        // Primero los bloques de clase: van en segundo plano, no son pulsables
+        // y dejan pasar el toque a la celda libre o a la sesión que se les
+        // superponga.
+        bloquesClase.forEach { bloque ->
+            val y = altoHora * (bloque.minutoInicio / 60f)
+            val alto = (altoHora * (bloque.duracionVisualMinutos / 60f))
+                .coerceAtLeast(if (detallada) 38.dp else 18.dp)
+            TarjetaBloqueClase(
+                bloque = bloque,
+                alto = alto,
+                detallada = detallada,
+                modifier = Modifier
+                    .offset(y = y)
+                    .fillMaxWidth()
+                    .height(alto)
+                    .padding(horizontal = 1.dp, vertical = 0.5.dp)
+            )
         }
         bloques.forEach { bloque ->
             val y = altoHora * (bloque.minutoInicio / 60f)
@@ -663,6 +689,58 @@ private fun TarjetaBloqueSesion(
     }
 }
 
+/**
+ * Bloque de clase (recurrente) en la rejilla. Usa el token semántico
+ * [PlannerTheme.estado.bloqueClase] suavizado como fondo, igual que las
+ * sesiones usan su color de estado. No es pulsable: no abre actividades.
+ */
+@Composable
+private fun TarjetaBloqueClase(
+    bloque: BloqueClaseCalendario,
+    alto: Dp,
+    modifier: Modifier = Modifier,
+    detallada: Boolean = false
+) {
+    val fondo = PlannerTheme.estado.bloqueClase.color.copy(alpha = ALFA_FONDO_ESTADO)
+    val texto = MaterialTheme.colorScheme.onSurface
+    Box(
+        modifier = modifier
+            .clip(MaterialTheme.shapes.extraSmall)
+            .background(fondo)
+            .padding(
+                horizontal = if (detallada) 8.dp else 4.dp,
+                vertical = 3.dp
+            )
+    ) {
+        Column {
+            Text(
+                text = bloque.bloque.titulo,
+                style = if (detallada) {
+                    MaterialTheme.typography.labelMedium
+                } else {
+                    MaterialTheme.typography.labelSmall
+                },
+                color = texto,
+                maxLines = if (detallada) {
+                    if (alto >= 60.dp) 2 else 1
+                } else {
+                    if (alto >= 40.dp) 2 else 1
+                },
+                overflow = TextOverflow.Ellipsis
+            )
+            if (detallada) {
+                Text(
+                    text = textoHorarioBloque(bloque),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = texto.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
 // -------------------------------------------------------------- Vista mensual
 
 @Composable
@@ -671,11 +749,17 @@ private fun VistaMes(
     onAbrirDia: (LocalDate) -> Unit
 ) {
     val mes = state.mes
-    val resumenes = remember(state.actividadesEnRango, state.sesionesEnRango, state.hoy) {
+    val resumenes = remember(
+        state.actividadesEnRango,
+        state.sesionesEnRango,
+        state.bloquesClaseEnRango,
+        state.hoy
+    ) {
         construirResumenesMes(
             actividades = state.actividadesEnRango,
             sesiones = state.sesionesEnRango,
-            hoy = state.hoy
+            hoy = state.hoy,
+            bloquesClase = state.bloquesClaseEnRango
         )
     }
     Column(modifier = Modifier.fillMaxSize()) {
@@ -789,10 +873,12 @@ private fun CeldaDiaMes(
 @Composable
 private fun ItemMesTexto(item: ItemDiaMes, tenue: Boolean) {
     val esActividad = item.tipo == TipoItemDiaMes.ACTIVIDAD
+    val esBloqueClase = item.tipo == TipoItemDiaMes.BLOQUE_CLASE
     val fondoBase = when {
         esActividad && item.completada -> MaterialTheme.colorScheme.surfaceVariant
         esActividad && item.vencida -> PlannerTheme.estado.vencida.color.copy(alpha = ALFA_FONDO_ESTADO)
         esActividad -> MaterialTheme.colorScheme.secondaryContainer
+        esBloqueClase -> PlannerTheme.estado.bloqueClase.color.copy(alpha = ALFA_FONDO_ESTADO)
         else -> PlannerTheme.estado.enMarcha.color.copy(alpha = ALFA_FONDO_ESTADO)
     }
     val textoBase = when {

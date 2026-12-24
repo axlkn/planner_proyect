@@ -2,6 +2,7 @@ package com.example.planner.data.model
 
 import androidx.room.Embedded
 import androidx.room.Relation
+import java.time.LocalDate
 
 /**
  * Proyecciones de solo lectura para las listas (no son tablas).
@@ -42,6 +43,21 @@ data class SesionCalendario(
 ) {
     val titulo: String
         get() = nombreSubtarea?.let { "Subtarea: $it" } ?: nombreActividad
+}
+
+/**
+ * Bloque de clase junto al nombre de su curso y la vigencia del ciclo al que
+ * pertenece el curso. La vigencia (`fechaInicioCiclo`..`fechaFinCiclo`) se usa
+ * para filtrar las ocurrencias derivadas en el calendario y para decidir si
+ * dos bloques de cursos distintos coexisten en el tiempo.
+ */
+data class BloqueDeClaseCalendario(
+    @Embedded val bloque: BloqueDeClase,
+    val nombreCurso: String,
+    val fechaInicioCiclo: LocalDate,
+    val fechaFinCiclo: LocalDate
+) {
+    val titulo: String get() = nombreCurso
 }
 
 /** Fila habitual (un día de la semana) con todos sus intervalos. */

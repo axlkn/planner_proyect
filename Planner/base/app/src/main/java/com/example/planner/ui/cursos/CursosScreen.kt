@@ -56,6 +56,7 @@ fun CursosScreen(
     onNuevoCurso: () -> Unit,
     onEditarCurso: (Long) -> Unit,
     onVerActividades: (Long) -> Unit,
+    onVerHorario: (Long) -> Unit,
     viewModel: CursosViewModel = plannerViewModel(key = "cursos-$cicloId") {
         CursosViewModel(it, cicloId)
     }
@@ -134,6 +135,7 @@ fun CursosScreen(
                             CursoCard(
                                 curso = curso,
                                 onVerActividades = { onVerActividades(curso.id) },
+                                onVerHorario = { onVerHorario(curso.id) },
                                 onEditar = { onEditarCurso(curso.id) },
                                 onEliminar = { viewModel.pedirEliminacion(curso) }
                             )
@@ -159,6 +161,7 @@ fun CursosScreen(
 private fun CursoCard(
     curso: Curso,
     onVerActividades: () -> Unit,
+    onVerHorario: () -> Unit,
     onEditar: () -> Unit,
     onEliminar: () -> Unit
 ) {
@@ -173,6 +176,7 @@ private fun CursoCard(
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onVerActividades) { Text("Actividades") }
+                TextButton(onClick = onVerHorario) { Text("Horario") }
                 TextButton(onClick = onEditar) { Text("Editar") }
                 TextButton(
                     onClick = onEliminar,

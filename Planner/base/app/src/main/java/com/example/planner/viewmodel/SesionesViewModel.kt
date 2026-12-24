@@ -10,6 +10,7 @@ import com.example.planner.data.TipoUnidadGrupo
 import com.example.planner.data.UnidadGrupoInfo
 import com.example.planner.data.model.Actividad
 import com.example.planner.data.model.ActividadConCurso
+import com.example.planner.data.model.BloqueDeClaseCalendario
 import com.example.planner.data.model.Sesion
 import com.example.planner.data.model.Subtarea
 import com.example.planner.data.model.UnidadProgreso
@@ -48,6 +49,17 @@ data class ValidacionSesion(
     val errores: ErroresSesion = ErroresSesion(),
     val fechaHoraProgramada: LocalDateTime? = null,
     val duracionPlanificadaMinutos: Int? = null
+)
+
+/**
+ * Aviso no bloqueante de una sesión programada que coincide en horario con
+ * bloques de clase vigentes (Regla 2). Mientras existe en el estado, la sesión
+ * ya fue validada (incluida la superposición bloqueante con otras sesiones)
+ * pero todavía NO se ha guardado.
+ */
+data class ConflictoBloquesSesion(
+    val sesion: Sesion,
+    val conflictos: List<BloqueDeClaseCalendario>
 )
 
 /**
@@ -99,6 +111,7 @@ data class SesionesUiState(
     val actividades: List<ActividadConCurso> = emptyList(),
     val cargando: Boolean = true,
     val formulario: FormularioSesionState = FormularioSesionState(),
+    val conflictoBloques: ConflictoBloquesSesion? = null,
     val dialogoPesos: DialogoPesosState? = null,
     val pausaPendiente: PausaPendienteState? = null,
     val sesionAEliminar: Sesion? = null,
@@ -162,6 +175,7 @@ class SesionesViewModel(
     private enum class TipoDialogo { GUARDAR, ELIMINAR }
 
     private var pendienteGuardado: PendienteGuardadoSesion? = null
+    private var sesionPendienteAvisoBloques: PendienteGuardadoSesion? = null
     private var contextoDialogo: ContextoDialogoPesos? = null
     private var sesionPendienteEliminar: Sesion? = null
 
@@ -204,8 +218,10 @@ class SesionesViewModel(
         fechaHoraInicial: LocalDateTime? = null,
         actividadSeleccionadaId: Long? = null
     ) {
+        sesionPendienteAvisoBloques = null
         _uiState.update {
             it.copy(
+                conflictoBloques = null,
                 formulario = FormularioSesionState(
                     visible = true,
                     subtareaId = subtareaId,
@@ -221,8 +237,10 @@ class SesionesViewModel(
 
     fun abrirFormularioEdicion(sesion: Sesion) {
         val fechaHora = sesion.fechaHoraProgramada
+        sesionPendienteAvisoBloques = null
         _uiState.update {
             it.copy(
+                conflictoBloques = null,
                 formulario = FormularioSesionState(
                     visible = true,
                     id = sesion.id,
@@ -240,7 +258,8 @@ class SesionesViewModel(
 
     fun cerrarFormulario() {
         if (_uiState.value.formulario.guardando) return
-        _uiState.update { it.copy(formulario = FormularioSesionState()) }
+        sesionPendienteAvisoBloques = null
+        _uiState.update { it.copy(formulario = FormularioSesionState(), conflictoBloques = null) }
     }
 
     /** Cambia la actividad en el formulario global; limpia la subtarea anterior. */
@@ -326,7 +345,7 @@ class SesionesViewModel(
     fun guardarSesion() {
         val actual = _uiState.value
         val form = actual.formulario
-        if (form.guardando || actual.dialogoPesos != null) return
+        if (form.guardando || actual.dialogoPesos != null || actual.conflictoBloques != null) return
 
         val actividadEfectiva = if (esFormularioGlobal) form.actividadSeleccionadaId else actividadId
         val subtareasDeActividad = if (actividadEfectiva == null) {
@@ -368,7 +387,32 @@ class SesionesViewModel(
                     existente = existente,
                     esNueva = form.id == null
                 )
-                continuarGuardadoSesion(pendiente)
+                // La superposición sesión-sesión sigue siendo bloqueante y se
+                // comprueba ANTES de cualquier aviso no bloqueante.
+                repository.validarSesionSinSuperposicion(candidata)
+                val fechaHora = candidata.fechaHoraProgramada
+                val conflictosBloques = if (fechaHora != null) {
+                    repository.buscarBloquesEnConflictoConSesion(
+                        fechaHoraProgramada = fechaHora,
+                        duracionMinutos = candidata.duracionPlanificadaMinutos
+                    )
+                } else {
+                    emptyList()
+                }
+                if (conflictosBloques.isNotEmpty()) {
+                    sesionPendienteAvisoBloques = pendiente
+                    _uiState.update {
+                        it.copy(
+                            formulario = it.formulario.copy(guardando = false),
+                            conflictoBloques = ConflictoBloquesSesion(
+                                sesion = candidata,
+                                conflictos = conflictosBloques
+                            )
+                        )
+                    }
+                } else {
+                    continuarGuardadoSesion(pendiente)
+                }
             } catch (e: SesionSuperpuestaException) {
                 _uiState.update {
                     it.copy(
@@ -405,6 +449,46 @@ class SesionesViewModel(
                 }
             }
         }
+    }
+
+    /** Persiste la sesión tras aceptar el aviso de coincidencia con bloques de clase. */
+    fun confirmarGuardadoConBloques() {
+        val estado = _uiState.value
+        if (estado.formulario.guardando) return
+        if (estado.conflictoBloques == null) return
+        val pendiente = sesionPendienteAvisoBloques ?: return
+        sesionPendienteAvisoBloques = null
+        _uiState.update {
+            it.copy(
+                conflictoBloques = null,
+                formulario = it.formulario.copy(guardando = true, errores = it.formulario.errores.copy(general = null))
+            )
+        }
+        viewModelScope.launch {
+            try {
+                continuarGuardadoSesion(pendiente)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        formulario = it.formulario.copy(
+                            guardando = false,
+                            errores = it.formulario.errores.copy(
+                                general = "No se pudo guardar la sesión. Inténtalo de nuevo."
+                            )
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    /** Descarta el aviso sin guardar; el formulario sigue abierto para ajustarlo. */
+    fun cancelarGuardadoConBloques() {
+        if (_uiState.value.formulario.guardando) return
+        sesionPendienteAvisoBloques = null
+        _uiState.update { it.copy(conflictoBloques = null) }
     }
 
     private suspend fun continuarGuardadoSesion(inicial: PendienteGuardadoSesion) {

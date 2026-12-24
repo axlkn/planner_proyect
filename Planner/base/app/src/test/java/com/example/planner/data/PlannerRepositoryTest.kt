@@ -12,6 +12,7 @@ import com.example.planner.data.model.Sesion
 import com.example.planner.data.model.Subtarea
 import com.example.planner.data.model.TipoActividad
 import com.example.planner.viewmodel.FakeActividadDao
+import com.example.planner.viewmodel.FakeBloqueDeClaseDao
 import com.example.planner.viewmodel.FakeCicloDao
 import com.example.planner.viewmodel.FakeCursoDao
 import com.example.planner.viewmodel.FakeDisponibilidadExcepcionDao
@@ -40,7 +41,7 @@ class PlannerRepositoryTest {
     @Before
     fun setUp() {
         db = FakePlannerDatabase()
-        repositorio = PlannerRepository(FakeCicloDao(db), FakeCursoDao(db), FakeActividadDao(db), FakeSubtareaDao(db), FakeSesionDao(db), FakeDisponibilidadHabitualDao(db), FakeDisponibilidadExcepcionDao(db))
+        repositorio = PlannerRepository(FakeCicloDao(db), FakeCursoDao(db), FakeActividadDao(db), FakeSubtareaDao(db), FakeSesionDao(db), FakeDisponibilidadHabitualDao(db), FakeDisponibilidadExcepcionDao(db), FakeBloqueDeClaseDao(db))
     }
 
     @Test

@@ -7,6 +7,7 @@ import com.example.planner.data.model.Sesion
 import com.example.planner.data.model.Subtarea
 import com.example.planner.data.model.TipoActividad
 import com.example.planner.viewmodel.FakeActividadDao
+import com.example.planner.viewmodel.FakeBloqueDeClaseDao
 import com.example.planner.viewmodel.FakeCicloDao
 import com.example.planner.viewmodel.FakeCursoDao
 import com.example.planner.viewmodel.FakeDisponibilidadExcepcionDao
@@ -42,7 +43,8 @@ class ProgresoRepositoryTest {
             FakeSubtareaDao(db),
             FakeSesionDao(db),
             FakeDisponibilidadHabitualDao(db),
-            FakeDisponibilidadExcepcionDao(db)
+            FakeDisponibilidadExcepcionDao(db),
+            FakeBloqueDeClaseDao(db)
         )
     }
 

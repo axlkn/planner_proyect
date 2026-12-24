@@ -49,6 +49,7 @@ import com.example.planner.ui.components.BarraProgreso
 import com.example.planner.ui.components.CampoDesplegable
 import com.example.planner.ui.components.ConfirmarEliminacionDialog
 import com.example.planner.ui.components.DialogoAjustePesos
+import com.example.planner.ui.components.DialogoConflictoHorario
 import com.example.planner.ui.components.EstadoBadge
 import com.example.planner.ui.components.EstadoBadgeVencida
 import com.example.planner.ui.components.EtiquetaPrioridad
@@ -57,6 +58,7 @@ import com.example.planner.ui.components.SelectorEstadoActividad
 import com.example.planner.ui.components.TamanoBarraProgreso
 import com.example.planner.ui.components.TarjetaPlanner
 import com.example.planner.ui.components.comoFecha
+import com.example.planner.ui.components.comoFechaHora
 import com.example.planner.ui.components.comoHoras
 import com.example.planner.ui.components.etiqueta
 import com.example.planner.ui.components.mensajeEliminacionActividad
@@ -335,6 +337,22 @@ fun ActividadDetalleScreen(
             onEquitativo = sesionesViewModel::onDialogoPesosEquitativo,
             onConfirmar = sesionesViewModel::confirmarDialogoPesos,
             onCancelar = sesionesViewModel::cancelarDialogoPesos
+        )
+    }
+
+    sesionesState.conflictoBloques?.let { conflicto ->
+        val fechaHora = conflicto.sesion.fechaHoraProgramada
+        val cuando = fechaHora?.let { " para el ${it.comoFechaHora()}" }.orEmpty()
+        DialogoConflictoHorario(
+            titulo = "Coincide con una clase",
+            mensaje = "La sesión$cuando coincide en horario con " +
+                (if (conflicto.conflictos.size == 1) "un bloque de clase"
+                else "${conflicto.conflictos.size} bloques de clase") +
+                ". Puedes guardarla igualmente o cambiar el horario.",
+            conflictos = conflicto.conflictos,
+            guardando = sesionesState.formulario.guardando,
+            onConfirmar = sesionesViewModel::confirmarGuardadoConBloques,
+            onCancelar = sesionesViewModel::cancelarGuardadoConBloques
         )
     }
 }

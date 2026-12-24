@@ -2,6 +2,9 @@ package com.example.planner.viewmodel
 
 import com.example.planner.data.model.Actividad
 import com.example.planner.data.model.ActividadConCurso
+import com.example.planner.data.model.BloqueDeClase
+import com.example.planner.data.model.BloqueDeClaseCalendario
+import com.example.planner.data.model.DiaSemana
 import com.example.planner.data.model.EstadoActividad
 import com.example.planner.data.model.PrioridadActividad
 import com.example.planner.data.model.Sesion
@@ -323,5 +326,179 @@ class CalendarioPosicionTest {
         )
         // La actividad sin fecha y la sesión sin programar no aparecen en el mes.
         assertEquals(setOf(LocalDate.of(2026, 12, 22)), truncado.keys)
+    }
+
+    // ------------------------------------------------ Bloques de clase (calendario)
+
+    private fun bloque(
+        id: Long,
+        curso: String,
+        dia: DiaSemana,
+        inicio: LocalTime,
+        fin: LocalTime,
+        desde: LocalDate,
+        hasta: LocalDate
+    ) = BloqueDeClaseCalendario(
+        bloque = BloqueDeClase(
+            id = id,
+            cursoId = id,
+            diaSemana = dia,
+            horaInicio = inicio,
+            horaFin = fin
+        ),
+        nombreCurso = curso,
+        fechaInicioCiclo = desde,
+        fechaFinCiclo = hasta
+    )
+
+    @Test
+    fun `deriva ocurrencias de bloques por cada fecha visible dentro de la vigencia`() {
+        val calculo = bloque(
+            id = 1,
+            curso = "Cálculo",
+            dia = DiaSemana.MARTES,
+            inicio = LocalTime.of(9, 0),
+            fin = LocalTime.of(11, 0),
+            desde = LocalDate.of(2026, 12, 22), // empieza en martes
+            hasta = LocalDate.of(2026, 12, 29)  // termina en martes
+        )
+        val sinMartesEnCiclo = bloque(
+            id = 2,
+            curso = "Ética",
+            dia = DiaSemana.MARTES,
+            inicio = LocalTime.of(10, 0),
+            fin = LocalTime.of(12, 0),
+            desde = LocalDate.of(2026, 12, 24),
+            hasta = LocalDate.of(2026, 12, 28)
+        )
+        val fueraDeRango = bloque(
+            id = 3,
+            curso = "Física",
+            dia = DiaSemana.LUNES,
+            inicio = LocalTime.of(8, 0),
+            fin = LocalTime.of(9, 0),
+            desde = LocalDate.of(2027, 1, 1),
+            hasta = LocalDate.of(2027, 2, 28)
+        )
+
+        val ocurrencias = construirBloquesClaseEnRango(
+            bloques = listOf(fueraDeRango, sinMartesEnCiclo, calculo),
+            inicio = LocalDate.of(2026, 12, 21),
+            fin = LocalDate.of(2027, 1, 3)
+        )
+
+        // Dos martes dentro del ciclo: 22 y 29 de diciembre (ambos extremos incluidos).
+        assertEquals(
+            listOf(
+                LocalDate.of(2026, 12, 22) to 1L,
+                LocalDate.of(2026, 12, 29) to 1L
+            ),
+            ocurrencias.map { it.dia to it.bloque.bloque.id }
+        )
+        assertTrue(ocurrencias.all { it.minutoInicio == 9 * 60 && it.minutoFin == 11 * 60 })
+        assertTrue(ocurrencias.all { it.bloque.nombreCurso == "Cálculo" })
+        assertTrue(ocurrencias.all { it.duracionVisualMinutos == 120 })
+    }
+
+    @Test
+    fun `ordena, agrupa y aplica minimo visual a los bloques de clase`() {
+        val corto = bloque(
+            id = 2,
+            curso = "Química",
+            dia = DiaSemana.LUNES,
+            inicio = LocalTime.of(8, 0),
+            fin = LocalTime.of(8, 15),
+            desde = LocalDate.of(2026, 12, 21),
+            hasta = LocalDate.of(2026, 12, 27)
+        )
+        val largo = bloque(
+            id = 1,
+            curso = "Cálculo",
+            dia = DiaSemana.LUNES,
+            inicio = LocalTime.of(9, 0),
+            fin = LocalTime.of(10, 0),
+            desde = LocalDate.of(2026, 12, 21),
+            hasta = LocalDate.of(2026, 12, 27)
+        )
+        val invalido = bloque(
+            id = 3,
+            curso = "Roto",
+            dia = DiaSemana.LUNES,
+            inicio = LocalTime.of(10, 0),
+            fin = LocalTime.of(10, 0),
+            desde = LocalDate.of(2026, 12, 21),
+            hasta = LocalDate.of(2026, 12, 27)
+        )
+
+        val ocurrencias = construirBloquesClaseEnRango(
+            bloques = listOf(largo, corto, invalido),
+            inicio = LocalDate.of(2026, 12, 21),
+            fin = LocalDate.of(2026, 12, 27)
+        )
+
+        assertEquals(listOf(2L, 1L), ocurrencias.map { it.bloque.bloque.id })
+        assertEquals(8 * 60, ocurrencias.first().minutoInicio)
+        assertEquals(8 * 60 + DURACION_MINIMA_VISUAL_MINUTOS, ocurrencias.first().minutoFin)
+        assertEquals("08:00 – 08:30", textoHorarioBloque(ocurrencias.first()))
+        val agrupados = agruparBloquesClasePorDia(ocurrencias)
+        assertEquals(setOf(LocalDate.of(2026, 12, 21)), agrupados.keys)
+        assertEquals(2, agrupados.getValue(LocalDate.of(2026, 12, 21)).size)
+
+        assertTrue(construirBloquesClaseEnRango(emptyList(), LocalDate.of(2026, 12, 21), LocalDate.of(2026, 12, 27)).isEmpty())
+        assertTrue(
+            construirBloquesClaseEnRango(
+                listOf(largo),
+                LocalDate.of(2026, 12, 28),
+                LocalDate.of(2026, 12, 27)
+            ).isEmpty()
+        )
+    }
+
+    @Test
+    fun `el resumen mensual incluye bloques de clase con el nombre del curso`() {
+        val martes = LocalDate.of(2026, 12, 22)
+        val ocurrencias = listOf(
+            BloqueClaseCalendario(
+                bloque = bloque(
+                    id = 1,
+                    curso = "Cálculo",
+                    dia = DiaSemana.MARTES,
+                    inicio = LocalTime.of(9, 0),
+                    fin = LocalTime.of(11, 0),
+                    desde = LocalDate.of(2026, 12, 1),
+                    hasta = LocalDate.of(2026, 12, 31)
+                ),
+                dia = martes,
+                minutoInicio = 9 * 60,
+                minutoFin = 11 * 60
+            )
+        )
+        val sesion = item(10, LocalDateTime.of(2026, 12, 22, 15, 0), 30, nombreActividad = "Informe")
+
+        val resumenes = construirResumenesMes(
+            actividades = emptyList(),
+            sesiones = listOf(sesion),
+            hoy = LocalDate.of(2026, 12, 23),
+            bloquesClase = ocurrencias
+        )
+
+        val dia = resumenes.getValue(martes)
+        assertEquals(listOf("Informe", "Cálculo"), dia.itemsVisibles.map { it.texto })
+        assertEquals(
+            listOf(TipoItemDiaMes.SESION, TipoItemDiaMes.BLOQUE_CLASE),
+            dia.itemsVisibles.map { it.tipo }
+        )
+        assertEquals(0, dia.restantes)
+
+        val truncado = construirResumenesMes(
+            actividades = emptyList(),
+            sesiones = listOf(sesion),
+            hoy = LocalDate.of(2026, 12, 23),
+            maxVisiblesPorDia = 1,
+            bloquesClase = ocurrencias
+        ).getValue(martes)
+        assertEquals(listOf("Informe"), truncado.itemsVisibles.map { it.texto })
+        assertEquals(1, truncado.restantes)
+        assertEquals(2, truncado.total)
     }
 }

@@ -8,11 +8,13 @@ import com.example.planner.data.AppDatabase
 import com.example.planner.data.PesosActividad
 import com.example.planner.data.PlannerRepository
 import com.example.planner.data.model.Actividad
+import com.example.planner.data.model.BloqueDeClase
 import com.example.planner.data.model.CicloAcademico
 import com.example.planner.data.model.Curso
 import com.example.planner.data.model.DiaSemana
 import com.example.planner.data.model.EstadoActividad
 import com.example.planner.data.model.EstadoSesion
+import com.example.planner.data.model.ModalidadBloque
 import com.example.planner.data.model.PrioridadActividad
 import com.example.planner.data.model.RangoHorario
 import com.example.planner.data.model.Sesion
@@ -71,7 +73,8 @@ class DatosPruebaSeederTest {
 
         Log.i(
             TAG,
-            "Datos de prueba cargados: 3 ciclos, 7 cursos, 19 actividades, 16 subtareas y 15 sesiones."
+            "Datos de prueba cargados: 3 ciclos, 7 cursos, 8 bloques de clase, " +
+                "19 actividades, 16 subtareas y 15 sesiones."
         )
     }
 
@@ -98,6 +101,83 @@ class DatosPruebaSeederTest {
         val cursoMetodologia = crearCurso(cicloActual.id, "Metodología de la Investigación")
         val cursoAlgebra = crearCurso(cicloPasado.id, "Álgebra Lineal")
         val cursoHistoria = crearCurso(cicloPasado.id, "Historia de la Cultura")
+
+        // ---- Bloques de clase (horario recurrente por curso) ------------------
+        // Física el lunes 09:00–11:00 se solapa con Cálculo el lunes 08:00–10:00
+        // a propósito para poder ver el aviso no bloqueante al guardar.
+        repo.insertBloque(
+            BloqueDeClase(
+                cursoId = cursoCalculo.id,
+                diaSemana = DiaSemana.LUNES,
+                horaInicio = hora(8),
+                horaFin = hora(10),
+                modalidad = ModalidadBloque.PRESENCIAL
+            )
+        )
+        repo.insertBloque(
+            BloqueDeClase(
+                cursoId = cursoCalculo.id,
+                diaSemana = DiaSemana.MIERCOLES,
+                horaInicio = hora(8),
+                horaFin = hora(10),
+                modalidad = ModalidadBloque.PRESENCIAL
+            )
+        )
+        repo.insertBloque(
+            BloqueDeClase(
+                cursoId = cursoPoo.id,
+                diaSemana = DiaSemana.MARTES,
+                horaInicio = hora(10),
+                horaFin = hora(12),
+                modalidad = ModalidadBloque.VIRTUAL
+            )
+        )
+        repo.insertBloque(
+            BloqueDeClase(
+                cursoId = cursoPoo.id,
+                diaSemana = DiaSemana.JUEVES,
+                horaInicio = hora(10),
+                horaFin = hora(12),
+                modalidad = ModalidadBloque.PRESENCIAL
+            )
+        )
+        repo.insertBloque(
+            BloqueDeClase(
+                cursoId = cursoFisica.id,
+                diaSemana = DiaSemana.LUNES,
+                horaInicio = hora(9),
+                horaFin = hora(11),
+                modalidad = ModalidadBloque.PRESENCIAL
+            )
+        )
+        repo.insertBloque(
+            BloqueDeClase(
+                cursoId = cursoIngles.id,
+                diaSemana = DiaSemana.MARTES,
+                horaInicio = hora(8),
+                horaFin = hora(9, 30),
+                modalidad = ModalidadBloque.VIRTUAL
+            )
+        )
+        repo.insertBloque(
+            BloqueDeClase(
+                cursoId = cursoMetodologia.id,
+                diaSemana = DiaSemana.VIERNES,
+                horaInicio = hora(14),
+                horaFin = hora(16),
+                modalidad = ModalidadBloque.PRESENCIAL
+            )
+        )
+        // Bloque del ciclo pasado: vigente solo en su ciclo, no debe aparecer en
+        // el calendario del ciclo actual.
+        repo.insertBloque(
+            BloqueDeClase(
+                cursoId = cursoAlgebra.id,
+                diaSemana = DiaSemana.MIERCOLES,
+                horaInicio = hora(10),
+                horaFin = hora(12)
+            )
+        )
 
         // ---- Cálculo II ------------------------------------------------------
         // Progreso manual (sin unidades).
@@ -614,6 +694,7 @@ class DatosPruebaSeederTest {
     private suspend fun verificar(hoy: LocalDate) {
         assertEquals(3, contar("ciclos_academicos"))
         assertEquals(7, contar("cursos"))
+        assertEquals(8, contar("bloques_de_clase"))
         assertEquals(19, contar("actividades"))
         assertEquals(16, contar("subtareas"))
         assertEquals(15, contar("sesiones"))
@@ -750,6 +831,28 @@ class DatosPruebaSeederTest {
         )
         assertTrue(
             excepciones.first { it.excepcion.fecha == hoy.plusDays(3) }.excepcion.noDisponible
+        )
+
+        // Bloques de clase: 2 de Cálculo II, 1 del ciclo pasado y aviso de
+        // superposición entre Cálculo y Física los lunes.
+        val cursos = repo.getAllCursosConCiclo().first().associateBy { it.curso.nombre }
+        val calculo = cursos.getValue("Cálculo II").curso
+        val fisica = cursos.getValue("Física Mecánica").curso
+        assertEquals(2, repo.getBloquesDeCurso(calculo.id).size)
+        assertEquals(1, repo.getBloquesDeCurso(fisica.id).size)
+        val conflicto = repo.buscarBloquesEnConflicto(
+            BloqueDeClase(
+                cursoId = calculo.id,
+                diaSemana = DiaSemana.LUNES,
+                horaInicio = hora(9),
+                horaFin = hora(10)
+            )
+        )
+        assertTrue(conflicto.any { it.nombreCurso == "Física Mecánica" })
+        // En el día de hoy solo entran los bloques del ciclo actual (7).
+        assertEquals(
+            7,
+            repo.observarBloquesCalendarioEnRango(hoy, hoy).first().size
         )
     }
 

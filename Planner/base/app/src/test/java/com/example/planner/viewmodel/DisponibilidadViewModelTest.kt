@@ -54,7 +54,8 @@ class DisponibilidadViewModelTest {
             FakeSubtareaDao(db),
             FakeSesionDao(db),
             FakeDisponibilidadHabitualDao(db),
-            FakeDisponibilidadExcepcionDao(db)
+            FakeDisponibilidadExcepcionDao(db),
+            FakeBloqueDeClaseDao(db)
         )
         vm = DisponibilidadViewModel(repositorio)
         avanzar()

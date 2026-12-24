@@ -2,6 +2,7 @@ package com.example.planner.viewmodel
 
 import com.example.planner.MainDispatcherRule
 import com.example.planner.data.PlannerRepository
+import com.example.planner.data.model.DiaSemana
 import com.example.planner.data.model.EstadoActividad
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -10,6 +11,7 @@ import org.junit.Rule
 import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 
 /**
  * Pruebas del ViewModel del calendario semanal con reloj inyectado:
@@ -37,7 +39,8 @@ class CalendarioViewModelTest {
             FakeSubtareaDao(db),
             FakeSesionDao(db),
             FakeDisponibilidadHabitualDao(db),
-            FakeDisponibilidadExcepcionDao(db)
+            FakeDisponibilidadExcepcionDao(db),
+            FakeBloqueDeClaseDao(db)
         )
     }
 
@@ -451,5 +454,96 @@ class CalendarioViewModelTest {
             listOf(sinProgramar.id),
             vm.uiState.value.sesionesSinProgramar.map { it.sesion.id }
         )
+    }
+
+    @Test
+    fun `deriva ocurrencias de bloques de clase por vista filtradas por vigencia del ciclo`() {
+        val cicloDiciembre = db.sembrarCiclo(
+            "2026-12",
+            inicio = LocalDate.of(2026, 12, 1),
+            fin = LocalDate.of(2026, 12, 31)
+        )
+        val calculo = db.sembrarCurso(cicloDiciembre.id, "Cálculo")
+        db.sembrarBloque(
+            cursoId = calculo.id,
+            diaSemana = DiaSemana.MARTES,
+            horaInicio = LocalTime.of(9, 0),
+            horaFin = LocalTime.of(11, 0)
+        )
+
+        // Ciclo de enero: su bloque no debe aparecer en diciembre.
+        val cicloEnero = db.sembrarCiclo(
+            "2027-01",
+            inicio = LocalDate.of(2027, 1, 1),
+            fin = LocalDate.of(2027, 2, 28)
+        )
+        val fisica = db.sembrarCurso(cicloEnero.id, "Física")
+        db.sembrarBloque(
+            cursoId = fisica.id,
+            diaSemana = DiaSemana.MARTES,
+            horaInicio = LocalTime.of(10, 0),
+            horaFin = LocalTime.of(12, 0)
+        )
+
+        // Ciclo que empieza el jueves 24: el jueves 24 y el 31 son sus únicas
+        // ocurrencias en diciembre (en la semana del 21 solo entra el 24).
+        val cicloCorto = db.sembrarCiclo(
+            "corto",
+            inicio = LocalDate.of(2026, 12, 24),
+            fin = LocalDate.of(2026, 12, 31)
+        )
+        val quimica = db.sembrarCurso(cicloCorto.id, "Química")
+        db.sembrarBloque(
+            cursoId = quimica.id,
+            diaSemana = DiaSemana.JUEVES,
+            horaInicio = LocalTime.of(8, 0),
+            horaFin = LocalTime.of(9, 0)
+        )
+
+        val vm = crearViewModel() // Semana del lunes 21 al domingo 27 de diciembre.
+        assertEquals(
+            listOf(
+                LocalDate.of(2026, 12, 22) to "Cálculo",
+                LocalDate.of(2026, 12, 24) to "Química"
+            ),
+            vm.uiState.value.bloquesClaseEnRango.map { it.dia to it.bloque.nombreCurso }
+        )
+
+        // Semana siguiente: martes 29 (Cálculo) y jueves 31 (Química).
+        vm.semanaSiguiente()
+        vm.avanzar()
+        assertEquals(
+            listOf(
+                LocalDate.of(2026, 12, 29) to "Cálculo",
+                LocalDate.of(2026, 12, 31) to "Química"
+            ),
+            vm.uiState.value.bloquesClaseEnRango.map { it.dia to it.bloque.nombreCurso }
+        )
+
+        // Mes de diciembre: 5 martes de Cálculo + 2 jueves de Química.
+        vm.cambiarVista(VistaCalendario.MES)
+        vm.avanzar()
+        assertEquals(
+            listOf(
+                LocalDate.of(2026, 12, 1),
+                LocalDate.of(2026, 12, 8),
+                LocalDate.of(2026, 12, 15),
+                LocalDate.of(2026, 12, 22),
+                LocalDate.of(2026, 12, 24),
+                LocalDate.of(2026, 12, 29),
+                LocalDate.of(2026, 12, 31)
+            ),
+            vm.uiState.value.bloquesClaseEnRango.map { it.dia }
+        )
+        assertTrue(vm.uiState.value.bloquesClaseEnRango.none { it.bloque.nombreCurso == "Física" })
+
+        // Vista diaria: solo la ocurrencia del día abierto.
+        vm.abrirDia(LocalDate.of(2026, 12, 22))
+        vm.avanzar()
+        val delDia = vm.uiState.value.bloquesClaseEnRango
+        assertEquals(1, delDia.size)
+        assertEquals("Cálculo", delDia.single().bloque.nombreCurso)
+        assertEquals(9 * 60, delDia.single().minutoInicio)
+        assertEquals(11 * 60, delDia.single().minutoFin)
     }
 }
