@@ -14,6 +14,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -220,7 +221,8 @@ fun TarjetaSesion(
     onReanudar: () -> Unit,
     onFinalizar: () -> Unit,
     onEditar: () -> Unit,
-    onEliminar: () -> Unit
+    onEliminar: () -> Unit,
+    onContinuarSesion: () -> Unit = {}
 ) {
     val finalizada = sesion.estado == EstadoSesion.FINALIZADA
     TarjetaPlanner(modifier = Modifier.fillMaxWidth()) {
@@ -242,6 +244,29 @@ fun TarjetaSesion(
                     modifier = Modifier.weight(1f)
                 )
                 EstadoBadge(sesion.estado)
+            }
+            // RN-PLA-21: confirmación en la app del aviso de fin de sesión.
+            // Solo aparece mientras la sesión sigue EN_MARCHA con aviso pendiente.
+            if (sesion.estado == EstadoSesion.EN_MARCHA && sesion.avisoFinalizacionEn != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "El tiempo planificado terminó. ¿Sigues trabajando en esta sesión?",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Button(onClick = onContinuarSesion) {
+                            Text("Sí, continuar")
+                        }
+                    }
+                }
             }
             Text(
                 text = "Programación: " +

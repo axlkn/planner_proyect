@@ -52,6 +52,9 @@ import com.example.planner.data.model.Subtarea
  * - v7: se agrega `bloques_de_clase` (bloques recurrentes por curso) con
  *   [MIGRACION_6_7]. Ninguna migración borra datos: los cursos existentes
  *   simplemente pueden tener cero bloques.
+ * - v8: se agrega `avisoFinalizacionEn` (TEXT nullable) a `sesiones` con
+ *   [MIGRACION_7_8] para el aviso de fin de sesión (RN-PLA-19/20). Las filas
+ *   existentes arrancan con la marca en NULL (sin aviso pendiente).
  *
  * exportSchema = false: no se exporta el historial JSON de esquemas. Las
  * migraciones están escritas a mano y Room las valida contra el esquema
@@ -71,7 +74,7 @@ import com.example.planner.data.model.Subtarea
         IntervaloExcepcion::class,
         BloqueDeClase::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -362,6 +365,20 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
+         * Migración 7 -> 8: agrega la columna nullable `avisoFinalizacionEn`
+         * a `sesiones` para el aviso de fin de sesión (RN-PLA-19/20). Las
+         * sesiones existentes conservan todos sus datos y quedan sin aviso
+         * pendiente (NULL).
+         */
+        val MIGRACION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `sesiones` ADD COLUMN `avisoFinalizacionEn` TEXT"
+                )
+            }
+        }
+
+        /**
          * Lista ordenada de todas las migraciones hasta la versión actual.
          * `PlannerApplication` la registra completa; la prueba de migraciones
          * comprueba que encadene sin huecos. Se declara al final para que las
@@ -373,7 +390,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRACION_3_4,
             MIGRACION_4_5,
             MIGRACION_5_6,
-            MIGRACION_6_7
+            MIGRACION_6_7,
+            MIGRACION_7_8
         )
     }
 }

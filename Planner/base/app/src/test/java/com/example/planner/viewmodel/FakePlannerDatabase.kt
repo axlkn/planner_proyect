@@ -133,7 +133,8 @@ class FakePlannerDatabase {
         duracionPlanificadaMinutos: Int? = null,
         estado: EstadoSesion = EstadoSesion.PENDIENTE,
         progreso: Int = 0,
-        pesoPorcentual: Int? = null
+        pesoPorcentual: Int? = null,
+        avisoFinalizacionEn: LocalDateTime? = null
     ): Sesion {
         val sesion = Sesion(
             actividadId = actividadId,
@@ -142,7 +143,8 @@ class FakePlannerDatabase {
             duracionPlanificadaMinutos = duracionPlanificadaMinutos,
             estado = estado,
             progreso = progreso,
-            pesoPorcentual = pesoPorcentual
+            pesoPorcentual = pesoPorcentual,
+            avisoFinalizacionEn = avisoFinalizacionEn
         )
         return sesion.copy(id = insertSesion(sesion))
     }

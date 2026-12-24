@@ -823,4 +823,39 @@ class SesionesViewModelTest {
         assertFalse(vm.uiState.value.formulario.visible)
         assertEquals(2, db.sesiones.value.size)
     }
+
+    // -------------------------------------- Aviso de fin de sesión (RN-PLA-21)
+
+    @Test
+    fun `confirmar continuar limpia el aviso muestra motivacion y no recalcula el fin esperado`() {
+        val actividad = db.sembrarActividad("Informe")
+        val sesion = db.sembrarSesion(
+            actividadId = actividad.id,
+            duracionPlanificadaMinutos = 60
+        )
+        val vm = crearViewModel(actividad.id)
+        ahora = LocalDateTime.of(2026, 12, 21, 10, 0)
+        vm.iniciarSesion(sesion)
+        vm.avanzar()
+        val enMarcha = vm.uiState.value.sesiones.single()
+        val finEsperado = enMarcha.horaFinEsperada
+        val aviso = LocalDateTime.of(2026, 12, 21, 11, 15)
+        db.updateSesion(enMarcha.copy(avisoFinalizacionEn = aviso))
+        // Refresca el Flow del VM tras la marca del Worker.
+        vm.avanzar()
+        val conAviso = vm.uiState.value.sesiones.single()
+        assertEquals(aviso, conAviso.avisoFinalizacionEn)
+
+        vm.confirmarContinuarSesion(conAviso)
+        vm.avanzar()
+
+        val actual = vm.uiState.value.sesiones.single()
+        assertNull(actual.avisoFinalizacionEn)
+        assertEquals(EstadoSesion.EN_MARCHA, actual.estado)
+        assertEquals(finEsperado, actual.horaFinEsperada)
+        assertEquals(SesionesViewModel.MENSAJE_MOTIVACION_DESCANSO, vm.uiState.value.mensajeAviso)
+
+        vm.consumirMensajeAviso()
+        assertNull(vm.uiState.value.mensajeAviso)
+    }
 }

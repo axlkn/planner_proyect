@@ -117,6 +117,8 @@ data class SesionesUiState(
     val sesionAEliminar: Sesion? = null,
     val eliminando: Boolean = false,
     val sesionGuardada: Boolean = false,
+    /** Mensaje cálido tras confirmar que sigue trabajando (RN-PLA-21). */
+    val mensajeAviso: String? = null,
     val mensajeError: String? = null
 )
 
@@ -131,9 +133,12 @@ data class SesionesUiState(
  *
  * Expone el estado como StateFlow y separa cada acción manual en su propia
  * función: [iniciarSesion], [pedirPausa]/[confirmarPausa], [reanudarSesion] y
- * [finalizarSesion]. No hay temporizadores ni transiciones por tiempo: todo
- * cambio de estado lo dispara el usuario. [reloj] se inyecta para que las
- * pruebas puedan fijar el momento exacto de inicio/pausa/fin.
+ * [finalizarSesion]. Los cambios manuales de estado los dispara el usuario y
+ * la única transición automática por tiempo (PENDIENTE -> INCOMPLETA a las 2 h
+ * de la hora programada, RN-PLA-17) la aplica WorkManager en segundo plano a
+ * través del repositorio; el Flow de sesiones hace que la UI se actualice sola.
+ * [reloj] se inyecta para que las pruebas puedan fijar el momento exacto de
+ * inicio/pausa/fin.
  *
  * Pesos: si agregar, editar o eliminar una sesión deja su grupo (sesiones de
  * una subtarea, o subtareas + sesiones directas de una actividad) con pesos
@@ -1006,6 +1011,32 @@ class SesionesViewModel(
         }
     }
 
+    /**
+     * RN-PLA-21: el usuario confirma en la app que sigue trabajando tras el
+     * aviso de fin de sesión. Limpia el aviso y cancela la transición a
+     * INCOMPLETA en el repositorio; conserva EN_MARCHA y la misma
+     * horaFinEsperada (no la recalcula) y muestra una motivación breve con
+     * recordatorio de descanso.
+     */
+    fun confirmarContinuarSesion(sesion: Sesion) {
+        viewModelScope.launch {
+            try {
+                val confirmada = repository.confirmarContinuarSesion(sesion.id)
+                if (confirmada) {
+                    _uiState.update { it.copy(mensajeAviso = MENSAJE_MOTIVACION_DESCANSO) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(mensajeError = "No se pudo confirmar la sesión.") }
+            }
+        }
+    }
+
+    fun consumirMensajeAviso() {
+        _uiState.update { it.copy(mensajeAviso = null) }
+    }
+
     // ----------------------------------------------------- Eliminar sesión
 
     fun pedirEliminacionSesion(sesion: Sesion) {
@@ -1086,6 +1117,10 @@ class SesionesViewModel(
     }
 
     companion object {
+        /** RN-PLA-21: texto libre breve de motivación + recordatorio de descanso. */
+        const val MENSAJE_MOTIVACION_DESCANSO =
+            "¡Vas muy bien! Sigue con calma y recuerda tomarte un breve descanso para recargar energía."
+
         private val FORMATO_HORA: DateTimeFormatter =
             DateTimeFormatter.ofPattern("HH:mm").withResolverStyle(ResolverStyle.STRICT)
 

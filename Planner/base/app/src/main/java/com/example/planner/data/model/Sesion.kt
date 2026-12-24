@@ -22,8 +22,13 @@ import java.time.LocalDateTime
  * - [fechaHoraProgramada] y [duracionPlanificadaMinutos] son opcionales: una
  *   sesión sin fecha queda "no programada" y no participa en la detección de
  *   superposición (sin inicio o sin duración el intervalo es indeterminado).
- * - [horaFinEsperada] se calcula solo al iniciar y solo si hay duración
- *   planificada. No se recalcula automáticamente al pausar/reanudar.
+ * - [horaFinEsperada] se calcula al iniciar con duración planificada y también
+ *   se recalcula si se edita la duración mientras la sesión está EN_MARCHA.
+ *   No se recalcula al pausar/reanudar.
+ * - [avisoFinalizacionEn] es la marca del aviso de fin de sesión (RN-PLA-19/20):
+ *   `null` = no hay aviso pendiente de respuesta; valor = se mostró el aviso en
+ *   ese instante y se espera la confirmación del usuario antes de marcar la
+ *   sesión como INCOMPLETA.
  * - [progreso] es la ÚNICA fuente de verdad del avance de la sesión (0..100):
  *   arranca en 0, al pausar se sobrescribe con el porcentaje que declare el
  *   usuario en el diálogo (si lo deja vacío se conserva el anterior) y al
@@ -33,8 +38,10 @@ import java.time.LocalDateTime
  *   modelo no se podría acumular tiempo entre pausar y reanudar sin un timer:
  *   [horaInicioReal] conserva el inicio original y este campo aporta el ancla
  *   del tramo en curso. Se limpia al pausar/finalizar.
- * - [estado] es un enum persistido por nombre; en esta entrega solo cambia por
- *   acciones manuales (iniciar/pausar/reanudar/finalizar). No hay temporizadores.
+ * - [estado] es un enum persistido por nombre; cambia por acciones manuales
+ *   (iniciar/pausar/reanudar/finalizar) y, automáticamente, de PENDIENTE a
+ *   INCOMPLETA mediante WorkManager si no se inicia dentro de las 2 horas
+ *   posteriores a [fechaHoraProgramada] (RN-PLA-17).
  */
 @Entity(
     tableName = "sesiones",
@@ -77,7 +84,13 @@ data class Sesion(
      * Peso de esta sesión dentro de su grupo (las sesiones de una subtarea o
      * las sesiones directas de una actividad). `null` = reparto equitativo.
      */
-    val pesoPorcentual: Int? = null
+    val pesoPorcentual: Int? = null,
+    /**
+     * Marca del aviso de fin de sesión: `null` = sin aviso pendiente; con valor
+     * = se mostró el aviso en ese instante y la sesión sigue EN_MARCHA a la
+     * espera de que el usuario confirme que continúa (RN-PLA-19/20).
+     */
+    val avisoFinalizacionEn: LocalDateTime? = null
 )
 
 /**

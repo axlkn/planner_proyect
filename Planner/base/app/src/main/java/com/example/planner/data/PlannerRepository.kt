@@ -21,6 +21,7 @@ import com.example.planner.data.model.DisponibilidadHabitual
 import com.example.planner.data.model.DisponibilidadHabitualConIntervalos
 import com.example.planner.data.model.EstadoActividad
 import com.example.planner.data.model.EstadoSesion
+import com.example.planner.data.model.HORAS_INCOMPLETA_POR_AVISO_SESION
 import com.example.planner.data.model.RangoHorario
 import com.example.planner.data.model.Sesion
 import com.example.planner.data.model.SesionCalendario
@@ -29,6 +30,8 @@ import com.example.planner.data.model.UnidadProgreso
 import com.example.planner.data.model.bloquesEnConflictoConBloque
 import com.example.planner.data.model.bloquesEnConflictoConSesion
 import com.example.planner.data.model.calcularProgresoUnidades
+import com.example.planner.data.model.fechaHoraAvisoFinalizacion
+import com.example.planner.data.model.fechaHoraTransicionIncompleta
 import com.example.planner.data.model.seSuperponeCon
 import com.example.planner.data.model.validarPesos
 import kotlinx.coroutines.flow.Flow
@@ -107,6 +110,17 @@ data class UnidadGrupoInfo(
     val pesoPorcentual: Int?
 )
 
+/**
+ * Datos que el Worker del aviso de fin de sesión necesita para mostrar la
+ * notificación y abrir el detalle de la actividad padre (RF-NOT-004).
+ */
+data class AvisoFinalizacionParaNotificar(
+    val sesionId: Long,
+    val actividadId: Long,
+    val nombreActividadOSubtarea: String,
+    val avisoEn: LocalDateTime
+)
+
 /** Foto de las unidades que forman el grupo de una actividad. */
 private data class GrupoActividad(
     val sesionesDirectas: List<Sesion>,
@@ -137,7 +151,9 @@ class PlannerRepository(
     private val sesionDao: SesionDao,
     private val disponibilidadHabitualDao: DisponibilidadHabitualDao,
     private val disponibilidadExcepcionDao: DisponibilidadExcepcionDao,
-    private val bloqueDeClaseDao: BloqueDeClaseDao
+    private val bloqueDeClaseDao: BloqueDeClaseDao,
+    private val programadorTransicion: ProgramadorTransicionSesion =
+        ProgramadorTransicionSesion.SIN_PROGRAMACION
 ) {
 
     // ------------------------------------------------------------------ Ciclos
@@ -495,7 +511,8 @@ class PlannerRepository(
             horaFinEsperada = null,
             tiempoTrabajadoMinutos = 0,
             inicioTramoActual = null,
-            progreso = 0
+            progreso = 0,
+            avisoFinalizacionEn = null
         )
         var grupoSubtarea: List<Sesion>? = null
         var grupoActividad: GrupoActividad? = null
@@ -523,7 +540,10 @@ class PlannerRepository(
             guardarPesosDeSubtareasExistentes(grupoActividad.subtareas)
         }
         val id = sesionDao.insertSesion(normalizada)
-        recalcularTrasCambioDeSesion(null, normalizada.copy(id = id))
+        val creada = normalizada.copy(id = id)
+        recalcularTrasCambioDeSesion(null, creada)
+        actualizarProgramacionTransicion(creada)
+        cancelarAvisosDeSesion(creada.id)
         return id
     }
 
@@ -546,13 +566,32 @@ class PlannerRepository(
     ) {
         val existente = sesionDao.getSesionById(sesion.id)
             ?: throw IllegalArgumentException("La sesión que intentas editar ya no existe")
+        val enMarcha = existente.estado == EstadoSesion.EN_MARCHA
+        val cambioDuracion = existente.duracionPlanificadaMinutos != sesion.duracionPlanificadaMinutos
+        // RN-PLA-19: si se edita la duración mientras está EN_MARCHA, cambia la
+        // hora de fin esperada (se recalcula desde el inicio real, igual que al
+        // iniciar) y se invalida cualquier aviso anterior para reprogramarlo.
+        val horaFinEsperada = if (enMarcha && cambioDuracion) {
+            sesion.duracionPlanificadaMinutos?.let { duracion ->
+                existente.horaInicioReal?.plusMinutes(duracion.toLong())
+            }
+        } else {
+            existente.horaFinEsperada
+        }
+        val avisoFinalizacionEn = if (enMarcha && !cambioDuracion) {
+            existente.avisoFinalizacionEn
+        } else {
+            null
+        }
         val combinada = normalizarSesion(
             existente.copy(
                 actividadId = sesion.actividadId,
                 subtareaId = sesion.subtareaId,
                 fechaHoraProgramada = sesion.fechaHoraProgramada,
                 duracionPlanificadaMinutos = sesion.duracionPlanificadaMinutos,
-                pesoPorcentual = sesion.pesoPorcentual
+                pesoPorcentual = sesion.pesoPorcentual,
+                horaFinEsperada = horaFinEsperada,
+                avisoFinalizacionEn = avisoFinalizacionEn
             )
         )
         val mismaAsociacion = existente.actividadId == combinada.actividadId &&
@@ -629,6 +668,13 @@ class PlannerRepository(
         }
         sesionDao.updateSesion(combinada)
         recalcularTrasCambioDeSesion(existente, combinada)
+        actualizarProgramacionTransicion(combinada)
+        if (enMarcha && cambioDuracion) {
+            // RN-PLA-19: nueva duración en marcha -> reemplaza el aviso.
+            reprogramarAvisoDeSesion(combinada)
+        } else if (!enMarcha) {
+            cancelarAvisosDeSesion(combinada.id)
+        }
     }
 
     /**
@@ -650,11 +696,16 @@ class PlannerRepository(
             horaInicioReal = ahora,
             horaFinEsperada = sesion.duracionPlanificadaMinutos?.let { ahora.plusMinutes(it.toLong()) },
             tiempoTrabajadoMinutos = 0,
-            inicioTramoActual = ahora
+            inicioTramoActual = ahora,
+            avisoFinalizacionEn = null
         )
         sesionDao.updateSesion(actualizada)
         sesion.actividadId?.let { actividadDao.marcarEnProgresoSiPendiente(it) }
         sesion.subtareaId?.let { subtareaDao.marcarEnProgresoSiPendiente(it) }
+        // Ya no está Pendiente (cancela RN-PLA-17) y, si hay duración, programa
+        // el aviso de fin de sesión (RN-PLA-19).
+        actualizarProgramacionTransicion(actualizada)
+        reprogramarAvisoDeSesion(actualizada)
     }
 
     /**
@@ -686,16 +737,21 @@ class PlannerRepository(
             // El progreso declarado SOBRESCRIBE el avance de la sesión; si no
             // se declara nada, se conserva el actual.
             progreso = progreso ?: sesion.progreso,
-            inicioTramoActual = null
+            inicioTramoActual = null,
+            // Pausar es un cambio de estado: cancela avisos y limpia la marca.
+            avisoFinalizacionEn = null
         )
         sesionDao.updateSesion(actualizada)
         recalcularTrasCambioDeSesion(sesion, actualizada)
+        actualizarProgramacionTransicion(actualizada)
+        cancelarAvisosDeSesion(actualizada.id)
     }
 
     /**
      * Reanudar (acción manual): vuelve a EN_MARCHA y abre un nuevo tramo de
      * conteo desde [ahora]. Conserva el tiempo acumulado, horaInicioReal y
-     * horaFinEsperada.
+     * horaFinEsperada. Es un cambio de estado distinto de iniciar: cancela los
+     * avisos de fin de sesión y limpia la marca si existía (no los reprograma).
      */
     suspend fun reanudarSesion(id: Long, ahora: LocalDateTime = LocalDateTime.now()) {
         val sesion = sesionDao.getSesionById(id)
@@ -703,12 +759,14 @@ class PlannerRepository(
         require(sesion.estado == EstadoSesion.PAUSADA) {
             "Solo se puede reanudar una sesión pausada"
         }
-        sesionDao.updateSesion(
-            sesion.copy(
-                estado = EstadoSesion.EN_MARCHA,
-                inicioTramoActual = ahora
-            )
+        val actualizada = sesion.copy(
+            estado = EstadoSesion.EN_MARCHA,
+            inicioTramoActual = ahora,
+            avisoFinalizacionEn = null
         )
+        sesionDao.updateSesion(actualizada)
+        actualizarProgramacionTransicion(actualizada)
+        cancelarAvisosDeSesion(actualizada.id)
     }
 
     /**
@@ -737,10 +795,132 @@ class PlannerRepository(
             // el progreso restante; NO completa automáticamente la actividad
             // ni la subtarea (su estado sigue siendo manual).
             progreso = 100,
+            inicioTramoActual = null,
+            avisoFinalizacionEn = null
+        )
+        sesionDao.updateSesion(actualizada)
+        recalcularTrasCambioDeSesion(sesion, actualizada)
+        actualizarProgramacionTransicion(actualizada)
+        cancelarAvisosDeSesion(actualizada.id)
+    }
+
+    /**
+     * Transición automática RN-PLA-17 (la invoca [com.example.planner.work.TransicionSesionWorker]):
+     * marca la sesión como INCOMPLETA solo si sigue PENDIENTE y, si se indicó
+     * [disparoEsperado], conserva exactamente la programación que originó el
+     * trabajo. Si la sesión no existe, ya cambió de estado o fue reprogramada,
+     * no hace nada. Devuelve `true` si aplicó la transición.
+     */
+    suspend fun marcarSesionIncompletaSiPendiente(
+        sesionId: Long,
+        disparoEsperado: LocalDateTime? = null
+    ): Boolean {
+        val sesion = sesionDao.getSesionById(sesionId) ?: return false
+        if (sesion.estado != EstadoSesion.PENDIENTE) return false
+        val disparo = sesion.fechaHoraTransicionIncompleta() ?: return false
+        if (disparoEsperado != null && disparo != disparoEsperado) return false
+
+        val actualizada = sesion.copy(
+            estado = EstadoSesion.INCOMPLETA,
+            avisoFinalizacionEn = null
+        )
+        sesionDao.updateSesion(actualizada)
+        recalcularTrasCambioDeSesion(sesion, actualizada)
+        programadorTransicion.cancelarAvisoSesion(sesionId)
+        programadorTransicion.cancelarIncompletaPorAviso(sesionId)
+        return true
+    }
+
+    /**
+     * Primer Worker del aviso de fin de sesión (RN-PLA-19/20). Relee la sesión
+     * y solo actúa si sigue EN_MARCHA y conserva exactamente [horaFinEsperada]:
+     * guarda `avisoFinalizacionEn = ahora` y programa la transición a INCOMPLETA
+     * 2 horas después de [ahora]. Devuelve los datos para la notificación, o
+     * `null` si no corresponde avisar (no-op).
+     */
+    suspend fun registrarAvisoFinalizacionSesion(
+        sesionId: Long,
+        horaFinEsperada: LocalDateTime,
+        ahora: LocalDateTime = LocalDateTime.now()
+    ): AvisoFinalizacionParaNotificar? {
+        val sesion = sesionDao.getSesionById(sesionId) ?: return null
+        if (sesion.estado != EstadoSesion.EN_MARCHA) return null
+        if (sesion.horaFinEsperada != horaFinEsperada) return null
+        // Si ya hay un aviso pendiente de respuesta, no se reinicia su marca
+        // ni su plazo de 2 horas.
+        if (sesion.avisoFinalizacionEn != null) return null
+        val destino = resolverDestinoNotificacionSesion(sesion) ?: return null
+
+        val actualizada = sesion.copy(avisoFinalizacionEn = ahora)
+        sesionDao.updateSesion(actualizada)
+        programadorTransicion.programarIncompletaPorAviso(
+            sesionId = sesionId,
+            fechaHoraDisparo = ahora.plusHours(HORAS_INCOMPLETA_POR_AVISO_SESION)
+        )
+        return AvisoFinalizacionParaNotificar(
+            sesionId = sesionId,
+            actividadId = destino.first,
+            nombreActividadOSubtarea = destino.second,
+            avisoEn = ahora
+        )
+    }
+
+    /**
+     * Segundo Worker del aviso de fin de sesión (RN-PLA-20). Relee la sesión y
+     * solo la marca INCOMPLETA si sigue EN_MARCHA y [Sesion.avisoFinalizacionEn]
+     * conserva exactamente [avisoEsperado]. Si el usuario confirmó que continúa
+     * (marca limpiada), pausó/finalizó o cambió el estado, no hace nada.
+     */
+    suspend fun marcarSesionIncompletaPorAviso(
+        sesionId: Long,
+        avisoEsperado: LocalDateTime
+    ): Boolean {
+        val sesion = sesionDao.getSesionById(sesionId) ?: return false
+        if (sesion.estado != EstadoSesion.EN_MARCHA) return false
+        if (sesion.avisoFinalizacionEn != avisoEsperado) return false
+
+        val actualizada = sesion.copy(
+            estado = EstadoSesion.INCOMPLETA,
+            avisoFinalizacionEn = null,
             inicioTramoActual = null
         )
         sesionDao.updateSesion(actualizada)
         recalcularTrasCambioDeSesion(sesion, actualizada)
+        // El aviso ya se ejecutó y la sesión deja de estar en marcha: no debe
+        // quedar ningún aviso pendiente. No se cancela este mismo trabajo único
+        // (está en ejecución); solo el aviso previo, por si quedara algo.
+        programadorTransicion.cancelarAvisoSesion(sesionId)
+        return true
+    }
+
+    /**
+     * Confirmación en la app del aviso de fin de sesión: el usuario indica que
+     * sigue trabajando. Limpia [Sesion.avisoFinalizacionEn], cancela el trabajo
+     * `incompleta_por_aviso_sesion_<id>` y conserva la sesión EN_MARCHA con la
+     * misma [Sesion.horaFinEsperada] (no se recalcula ni se reprograma aviso).
+     */
+    suspend fun confirmarContinuarSesion(sesionId: Long): Boolean {
+        val sesion = sesionDao.getSesionById(sesionId) ?: return false
+        if (sesion.estado != EstadoSesion.EN_MARCHA) return false
+        if (sesion.avisoFinalizacionEn == null) return false
+
+        val actualizada = sesion.copy(avisoFinalizacionEn = null)
+        sesionDao.updateSesion(actualizada)
+        programadorTransicion.cancelarIncompletaPorAviso(sesionId)
+        return true
+    }
+
+    /** Actividad padre y nombre (actividad o subtarea) para la notificación. */
+    private suspend fun resolverDestinoNotificacionSesion(
+        sesion: Sesion
+    ): Pair<Long, String>? {
+        sesion.subtareaId?.let { subtareaId ->
+            val subtarea = subtareaDao.getSubtareaById(subtareaId) ?: return null
+            return subtarea.actividadId to subtarea.nombre
+        }
+        val actividadId = sesion.actividadId ?: return null
+        val actividad = actividadDao.getActividadById(actividadId) ?: return null
+        return actividad.id to actividad.nombre
     }
 
     /**
@@ -783,6 +963,8 @@ class PlannerRepository(
         }
         sesionDao.deleteSesion(existente)
         recalcularTrasCambioDeSesion(existente, null)
+        programadorTransicion.cancelarIncompleta(existente.id)
+        cancelarAvisosDeSesion(existente.id)
     }
 
     // ------------------------------------------------------ Pesos de progreso
@@ -1138,6 +1320,43 @@ class PlannerRepository(
             subtareaDao.getSubtareaById(id)?.let { actividades += it.actividadId }
         }
         actividades.forEach { recalcularProgresoDeActividad(it) }
+    }
+
+    /**
+     * Punto único que decide la programación automática de RN-PLA-17:
+     * - Pendiente con fecha programada -> programa/reemplaza
+     *   `incompleta_sesion_<id>`;
+     * - cualquier otro caso -> cancela ese trabajo.
+     */
+    private fun actualizarProgramacionTransicion(sesion: Sesion) {
+        val disparo = sesion.fechaHoraTransicionIncompleta()
+        if (disparo != null) {
+            programadorTransicion.programarIncompleta(sesion.id, disparo)
+        } else {
+            programadorTransicion.cancelarIncompleta(sesion.id)
+        }
+    }
+
+    /**
+     * RN-PLA-19: programa/reemplaza el aviso `aviso_sesion_<id>` en
+     * horaFinEsperada + 15 min (o lo cancela si no hay hora de fin esperada) y
+     * cancela cualquier transición anterior por aviso. Se usa al iniciar y al
+     * editar la duración mientras la sesión está EN_MARCHA.
+     */
+    private fun reprogramarAvisoDeSesion(sesion: Sesion) {
+        val disparoAviso = sesion.fechaHoraAvisoFinalizacion()
+        if (disparoAviso != null) {
+            programadorTransicion.programarAvisoSesion(sesion.id, disparoAviso)
+        } else {
+            programadorTransicion.cancelarAvisoSesion(sesion.id)
+        }
+        programadorTransicion.cancelarIncompletaPorAviso(sesion.id)
+    }
+
+    /** Cancela ambos trabajos del aviso de fin de sesión de una sesión. */
+    private fun cancelarAvisosDeSesion(sesionId: Long) {
+        programadorTransicion.cancelarAvisoSesion(sesionId)
+        programadorTransicion.cancelarIncompletaPorAviso(sesionId)
     }
 
     // ------------------------------------------------------------- Normalización

@@ -3,6 +3,7 @@ package com.example.planner.ui
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -102,7 +103,10 @@ object Rutas {
  *     └─ actividades/form?actividadId=...&cursoId=...
  */
 @Composable
-fun PlannerApp() {
+fun PlannerApp(
+    actividadIdDesdeNotificacion: Long? = null,
+    onActividadNotificacionConsumida: () -> Unit = {}
+) {
     val contexto = LocalContext.current
     val preferenciasTema = remember(contexto) {
         (contexto.applicationContext as PlannerApplication).preferenciasTema
@@ -117,6 +121,16 @@ fun PlannerApp() {
     ) {
         PlannerTheme(darkTheme = darkTheme) {
             val navController = rememberNavController()
+
+            // Si la app se abrió desde una notificación (RF-NOT-004), abrir el
+            // detalle de la actividad/subtarea relacionada una sola vez.
+            LaunchedEffect(actividadIdDesdeNotificacion) {
+                val actividadId = actividadIdDesdeNotificacion ?: return@LaunchedEffect
+                navController.navigate(Rutas.actividadDetalle(actividadId)) {
+                    launchSingleTop = true
+                }
+                onActividadNotificacionConsumida()
+            }
 
             NavHost(navController = navController, startDestination = Rutas.CICLOS) {
 

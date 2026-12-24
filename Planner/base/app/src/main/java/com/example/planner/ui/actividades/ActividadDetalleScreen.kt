@@ -132,6 +132,12 @@ fun ActividadDetalleScreen(
         sesionesViewModel.consumirMensajeError()
     }
 
+    LaunchedEffect(sesionesState.mensajeAviso) {
+        val mensaje = sesionesState.mensajeAviso ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(mensaje)
+        sesionesViewModel.consumirMensajeAviso()
+    }
+
     Scaffold(
         topBar = {
             PlannerTopAppBar(
@@ -271,7 +277,10 @@ fun ActividadDetalleScreen(
                                     onReanudar = { sesionesViewModel.reanudarSesion(sesion) },
                                     onFinalizar = { sesionesViewModel.finalizarSesion(sesion) },
                                     onEditar = { sesionesViewModel.abrirFormularioEdicion(sesion) },
-                                    onEliminar = { sesionesViewModel.pedirEliminacionSesion(sesion) }
+                                    onEliminar = { sesionesViewModel.pedirEliminacionSesion(sesion) },
+                                    onContinuarSesion = {
+                                        sesionesViewModel.confirmarContinuarSesion(sesion)
+                                    }
                                 )
                             }
                         }

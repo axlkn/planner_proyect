@@ -25,9 +25,9 @@ enum class EstadoActividad {
 /**
  * Estados de una sesión de trabajo.
  *
- * INCOMPLETA ya forma parte del enum para no romper la representación
- * persistida cuando la segunda entrega (WorkManager) la use; en esta entrega
- * ningún flujo automático la asigna.
+ * INCOMPLETA la asigna automáticamente el Worker de transiciones (RN-PLA-17)
+ * cuando una sesión PENDIENTE no se inicia dentro de las 2 horas posteriores
+ * a su hora programada.
  */
 enum class EstadoSesion {
     PENDIENTE, EN_MARCHA, PAUSADA, FINALIZADA, INCOMPLETA

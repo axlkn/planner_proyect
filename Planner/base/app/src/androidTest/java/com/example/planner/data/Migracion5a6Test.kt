@@ -126,7 +126,11 @@ class Migracion5a6Test {
         AppDatabase::class.java,
         nombreBase
     )
-        .addMigrations(AppDatabase.MIGRACION_5_6, AppDatabase.MIGRACION_6_7)
+        .addMigrations(
+            AppDatabase.MIGRACION_5_6,
+            AppDatabase.MIGRACION_6_7,
+            AppDatabase.MIGRACION_7_8
+        )
         .allowMainThreadQueries()
         .build()
         .also { db = it }

@@ -27,7 +27,8 @@ import java.time.LocalTime
  * Prueba instrumentada de la migración 6 -> 7 contra SQLite real:
  * se crea `bloques_de_clase` con su índice y FK ON DELETE CASCADE a `cursos`,
  * sin tocar los datos existentes. Los cursos migrados simplemente tienen cero
- * bloques. Room valida el esquema v7 al abrir.
+ * bloques. Room valida el esquema final (v8, incluyendo la migración 7 -> 8)
+ * al abrir.
  */
 @RunWith(AndroidJUnit4::class)
 class Migracion6a7Test {
@@ -130,7 +131,7 @@ class Migracion6a7Test {
         AppDatabase::class.java,
         nombreBase
     )
-        .addMigrations(AppDatabase.MIGRACION_6_7)
+        .addMigrations(AppDatabase.MIGRACION_6_7, AppDatabase.MIGRACION_7_8)
         .allowMainThreadQueries()
         .build()
         .also { db = it }
