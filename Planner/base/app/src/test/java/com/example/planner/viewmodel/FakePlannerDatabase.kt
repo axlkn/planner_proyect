@@ -93,6 +93,7 @@ class FakePlannerDatabase {
         estado: EstadoActividad = EstadoActividad.PENDIENTE,
         prioridad: PrioridadActividad = PrioridadActividad.MEDIA,
         fechaLimite: LocalDate? = null,
+        horaLimite: LocalTime? = null,
         progreso: Int = 0
     ): Actividad {
         val actividad = Actividad(
@@ -100,6 +101,7 @@ class FakePlannerDatabase {
             tipo = TipoActividad.TAREA,
             cursoId = cursoId,
             fechaLimite = fechaLimite,
+            horaLimite = horaLimite,
             prioridad = prioridad,
             estado = estado,
             progreso = progreso

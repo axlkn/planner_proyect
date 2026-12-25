@@ -48,9 +48,9 @@ import com.example.planner.ui.components.EstadoBadge
 import com.example.planner.ui.components.EstadoBadgeVencida
 import com.example.planner.ui.components.EtiquetaPrioridad
 import com.example.planner.ui.components.TarjetaPlanner
-import com.example.planner.ui.components.comoFecha
 import com.example.planner.ui.components.comoHoras
 import com.example.planner.ui.components.etiqueta
+import com.example.planner.ui.components.formatearFechaLimite
 import com.example.planner.ui.components.mensajeEliminacionActividad
 import com.example.planner.ui.navigation.BarraNavegacion
 import com.example.planner.ui.navigation.Seccion
@@ -238,7 +238,10 @@ private fun ActividadCard(
                 modifier = Modifier.fillMaxWidth()
             )
             Text(
-                text = "Fecha límite: ${actividad.fechaLimite?.comoFecha() ?: "sin fecha límite"}",
+                text = "Fecha límite: ${
+                    formatearFechaLimite(actividad.fechaLimite, actividad.horaLimite)
+                        ?: "sin fecha límite"
+                }",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

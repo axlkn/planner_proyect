@@ -55,6 +55,10 @@ import com.example.planner.data.model.Subtarea
  * - v8: se agrega `avisoFinalizacionEn` (TEXT nullable) a `sesiones` con
  *   [MIGRACION_7_8] para el aviso de fin de sesión (RN-PLA-19/20). Las filas
  *   existentes arrancan con la marca en NULL (sin aviso pendiente).
+ * - v9: se agrega `horaLimite` (TEXT nullable) a `actividades` con
+ *   [MIGRACION_8_9] para la hora opcional de la fecha límite. Las filas
+ *   existentes conservan su fecha límite y quedan con `horaLimite` en NULL
+ *   (vence al final de ese día para los avisos de vencimiento).
  *
  * exportSchema = false: no se exporta el historial JSON de esquemas. Las
  * migraciones están escritas a mano y Room las valida contra el esquema
@@ -74,7 +78,7 @@ import com.example.planner.data.model.Subtarea
         IntervaloExcepcion::class,
         BloqueDeClase::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -379,6 +383,20 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
+         * Migración 8 -> 9: agrega la columna nullable `horaLimite` a
+         * `actividades` (hora opcional de la fecha límite). Las actividades
+         * existentes conservan todos sus datos y quedan con la hora en NULL
+         * (vencimiento al final del día).
+         */
+        val MIGRACION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `actividades` ADD COLUMN `horaLimite` TEXT"
+                )
+            }
+        }
+
+        /**
          * Lista ordenada de todas las migraciones hasta la versión actual.
          * `PlannerApplication` la registra completa; la prueba de migraciones
          * comprueba que encadene sin huecos. Se declara al final para que las
@@ -391,7 +409,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRACION_4_5,
             MIGRACION_5_6,
             MIGRACION_6_7,
-            MIGRACION_7_8
+            MIGRACION_7_8,
+            MIGRACION_8_9
         )
     }
 }

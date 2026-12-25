@@ -15,6 +15,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import java.time.LocalDate
+import java.time.LocalTime
 
 class ActividadFormViewModelTest {
 
@@ -207,6 +208,92 @@ class ActividadFormViewModelTest {
 
         assertTrue(vm.uiState.value.guardado)
         assertEquals(35, db.actividades.value.single().progreso)
+    }
+
+    @Test
+    fun `crear actividad con fecha y hora opcionales guarda la hora limite`() {
+        val vm = ActividadFormViewModel(repositorio, null, null)
+        vm.onNombreChange("Examen")
+        vm.onPrioridadChange(PrioridadActividad.ALTA)
+        vm.onFechaLimiteChange(LocalDate.of(2026, 12, 30))
+        vm.onHoraLimiteChange(LocalTime.of(18, 30))
+        vm.guardar()
+        flush()
+
+        assertTrue(vm.uiState.value.guardado)
+        val actividad = db.actividades.value.single()
+        assertEquals(LocalDate.of(2026, 12, 30), actividad.fechaLimite)
+        assertEquals(LocalTime.of(18, 30), actividad.horaLimite)
+    }
+
+    @Test
+    fun `crear actividad con fecha y sin hora guarda la hora como null`() {
+        val vm = ActividadFormViewModel(repositorio, null, null)
+        vm.onNombreChange("Examen")
+        vm.onPrioridadChange(PrioridadActividad.ALTA)
+        vm.onFechaLimiteChange(LocalDate.of(2026, 12, 30))
+        vm.guardar()
+        flush()
+
+        assertTrue(vm.uiState.value.guardado)
+        assertNull(db.actividades.value.single().horaLimite)
+    }
+
+    @Test
+    fun `la hora se ignora si todavia no hay fecha limite`() {
+        val vm = ActividadFormViewModel(repositorio, null, null)
+
+        vm.onHoraLimiteChange(LocalTime.of(9, 0))
+        flush()
+
+        assertNull(vm.uiState.value.horaLimite)
+    }
+
+    @Test
+    fun `quitar la fecha limite tambien quita la hora`() {
+        val vm = ActividadFormViewModel(repositorio, null, null)
+        vm.onFechaLimiteChange(LocalDate.of(2026, 12, 30))
+        vm.onHoraLimiteChange(LocalTime.of(18, 30))
+        flush()
+        assertEquals(LocalTime.of(18, 30), vm.uiState.value.horaLimite)
+
+        vm.onLimpiarFechaLimite()
+        flush()
+
+        assertNull(vm.uiState.value.fechaLimite)
+        assertNull(vm.uiState.value.horaLimite)
+    }
+
+    @Test
+    fun `editar actividad carga y conserva la hora limite`() {
+        val base = db.sembrarActividad(
+            "Examen",
+            fechaLimite = LocalDate.of(2027, 1, 15),
+            horaLimite = LocalTime.of(8, 15)
+        )
+        val vm = ActividadFormViewModel(repositorio, base.id, null)
+        flush()
+        assertEquals(LocalTime.of(8, 15), vm.uiState.value.horaLimite)
+
+        vm.onPrioridadChange(PrioridadActividad.MEDIA)
+        vm.guardar()
+        flush()
+
+        assertTrue(vm.uiState.value.guardado)
+        assertEquals(LocalTime.of(8, 15), db.actividades.value.single().horaLimite)
+    }
+
+    @Test
+    fun `validar rechaza hora limite si no hay fecha limite`() {
+        val errores = ActividadFormViewModel.validar(
+            nombre = "Examen",
+            prioridad = PrioridadActividad.MEDIA,
+            esfuerzoTexto = "",
+            fechaLimite = null,
+            horaLimite = LocalTime.of(8, 15)
+        )
+
+        assertNotNull(errores.horaLimite)
     }
 
     @Test

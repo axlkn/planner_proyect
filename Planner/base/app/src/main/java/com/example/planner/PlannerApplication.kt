@@ -29,8 +29,9 @@ class PlannerApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
-        // El canal debe existir antes de cualquier notificación; es idempotente.
+        // Los canales deben existir antes de cualquier notificación; es idempotente.
         NotificationHelper.crearCanalSesiones(this)
+        NotificationHelper.crearCanalActividades(this)
     }
 
     override val workManagerConfiguration: Configuration
@@ -55,6 +56,9 @@ class PlannerApplication : Application(), Configuration.Provider {
     }
 
     val repository: PlannerRepository by lazy {
+        // La misma implementación de WorkManager atiende los trabajos de
+        // sesiones y los avisos de vencimiento de actividades.
+        val programador = WorkManagerProgramadorTransicionSesion(applicationContext)
         PlannerRepository(
             cicloDao = database.cicloDao(),
             cursoDao = database.cursoDao(),
@@ -64,7 +68,8 @@ class PlannerApplication : Application(), Configuration.Provider {
             disponibilidadHabitualDao = database.disponibilidadHabitualDao(),
             disponibilidadExcepcionDao = database.disponibilidadExcepcionDao(),
             bloqueDeClaseDao = database.bloqueDeClaseDao(),
-            programadorTransicion = WorkManagerProgramadorTransicionSesion(applicationContext)
+            programadorTransicion = programador,
+            programadorAvisoActividad = programador
         )
     }
 }

@@ -35,6 +35,7 @@ import com.example.planner.ui.components.BarraProgreso
 import com.example.planner.ui.components.CampoDesplegable
 import com.example.planner.ui.components.MensajeNoEncontrado
 import com.example.planner.ui.components.SelectorFecha
+import com.example.planner.ui.components.SelectorHora
 import com.example.planner.ui.components.SelectorEstadoActividad
 import com.example.planner.ui.components.TarjetaPlanner
 import com.example.planner.ui.components.etiqueta
@@ -141,6 +142,14 @@ fun ActividadFormScreen(
                                 fecha = state.fechaLimite,
                                 onFechaSeleccionada = viewModel::onFechaLimiteChange,
                                 onLimpiar = viewModel::onLimpiarFechaLimite
+                            )
+                            SelectorHora(
+                                etiqueta = "Hora límite (opcional)",
+                                hora = state.horaLimite,
+                                onHoraSeleccionada = viewModel::onHoraLimiteChange,
+                                onLimpiar = viewModel::onLimpiarHoraLimite,
+                                habilitado = state.fechaLimite != null,
+                                error = state.errores.horaLimite
                             )
                             CampoDesplegable(
                                 etiqueta = "Prioridad (manual)",

@@ -136,7 +136,8 @@ class Migracion4a5Test {
             AppDatabase.MIGRACION_4_5,
             AppDatabase.MIGRACION_5_6,
             AppDatabase.MIGRACION_6_7,
-            AppDatabase.MIGRACION_7_8
+            AppDatabase.MIGRACION_7_8,
+            AppDatabase.MIGRACION_8_9
         )
         .allowMainThreadQueries()
         .build()
@@ -145,7 +146,7 @@ class Migracion4a5Test {
     @Test
     fun migracionesRegistradas_encadenanTodasLasVersionesHastaLaActual() {
         assertEquals(
-            listOf(1 to 2, 2 to 3, 3 to 4, 4 to 5, 5 to 6, 6 to 7, 7 to 8),
+            listOf(1 to 2, 2 to 3, 3 to 4, 4 to 5, 5 to 6, 6 to 7, 7 to 8, 8 to 9),
             AppDatabase.MIGRACIONES.map { it.startVersion to it.endVersion }
         )
     }

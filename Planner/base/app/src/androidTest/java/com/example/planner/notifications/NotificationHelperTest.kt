@@ -5,6 +5,8 @@ import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.planner.data.model.TipoAvisoActividad
+import com.example.planner.data.model.textoNotificacion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -14,8 +16,8 @@ import org.junit.runner.RunWith
 
 /**
  * Pruebas instrumentadas de la infraestructura mínima de notificaciones
- * (Parte A): canal "Sesiones" y notificación sin botones de acción con
- * PendingIntent al detalle.
+ * (Parte A): canales "Sesiones" y "Actividades", notificación sin botones de
+ * acción con PendingIntent al detalle e ids estables por actividad y tipo.
  */
 @RunWith(AndroidJUnit4::class)
 class NotificationHelperTest {
@@ -26,6 +28,7 @@ class NotificationHelperTest {
     fun setUp() {
         contexto = ApplicationProvider.getApplicationContext()
         NotificationHelper.crearCanalSesiones(contexto)
+        NotificationHelper.crearCanalActividades(contexto)
     }
 
     @Test
@@ -37,6 +40,54 @@ class NotificationHelperTest {
 
         assertEquals(NotificationHelper.NOMBRE_CANAL_SESIONES, canal.name.toString())
         assertTrue(canal.importance >= NotificationManager.IMPORTANCE_DEFAULT)
+    }
+
+    @Test
+    fun creaCanalActividadesConNombreEImportancia() {
+        val gestor = contexto.getSystemService(NotificationManager::class.java)
+        val canal = requireNotNull(
+            gestor.getNotificationChannel(NotificationHelper.CANAL_ACTIVIDADES)
+        )
+
+        assertEquals(NotificationHelper.NOMBRE_CANAL_ACTIVIDADES, canal.name.toString())
+        assertTrue(canal.importance >= NotificationManager.IMPORTANCE_DEFAULT)
+    }
+
+    @Test
+    fun notificacionDeActividadUsaCanalActividadesYRespetaElTipo() {
+        val vencida = NotificationHelper.construirNotificacion(
+            contexto = contexto,
+            notificacionId = NotificationHelper.idNotificacionActividad(
+                7L,
+                TipoAvisoActividad.VENCIDA
+            ),
+            titulo = "Recordatorio de actividad",
+            texto = TipoAvisoActividad.VENCIDA.textoNotificacion("Informe"),
+            actividadId = 7L,
+            canal = NotificationHelper.CANAL_ACTIVIDADES
+        )
+
+        assertEquals(NotificationHelper.CANAL_ACTIVIDADES, vencida.channelId)
+        assertEquals(
+            "Venció: Informe",
+            vencida.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+        )
+        assertTrue(
+            vencida.actions == null || vencida.actions.isEmpty()
+        )
+        assertNotNull(vencida.contentIntent)
+
+        // Los ids por actividad y tipo son estables y no colisionan entre sí
+        // ni con los ids de sesiones.
+        val ids = TipoAvisoActividad.entries.map {
+            NotificationHelper.idNotificacionActividad(7L, it)
+        }
+        assertEquals(ids.size, ids.toSet().size)
+        assertTrue(ids.none { it == NotificationHelper.idNotificacionSesion(7L) })
+        assertEquals(
+            NotificationHelper.idNotificacionActividad(7L, TipoAvisoActividad.DOCE_HORAS),
+            NotificationHelper.idNotificacionActividad(7L, TipoAvisoActividad.DOCE_HORAS)
+        )
     }
 
     @Test

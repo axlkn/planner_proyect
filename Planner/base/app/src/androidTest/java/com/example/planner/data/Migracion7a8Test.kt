@@ -127,7 +127,7 @@ class Migracion7a8Test {
         AppDatabase::class.java,
         nombreBase
     )
-        .addMigrations(AppDatabase.MIGRACION_7_8)
+        .addMigrations(AppDatabase.MIGRACION_7_8, AppDatabase.MIGRACION_8_9)
         .allowMainThreadQueries()
         .build()
         .also { db = it }

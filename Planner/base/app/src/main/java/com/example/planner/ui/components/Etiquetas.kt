@@ -78,6 +78,17 @@ private val FORMATO_HORA: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm
 /** "08:00" para mostrar una hora local. */
 fun LocalTime.comoHora(): String = format(FORMATO_HORA)
 
+/**
+ * Fecha límite legible: solo fecha si no hay hora, o "fecha HH:mm" cuando la
+ * actividad tiene [com.example.planner.data.model.Actividad.horaLimite].
+ * Devuelve null si no hay fecha límite.
+ */
+fun formatearFechaLimite(fecha: LocalDate?, hora: LocalTime?): String? {
+    if (fecha == null) return null
+    val fechaTexto = fecha.comoFecha()
+    return if (hora == null) fechaTexto else "$fechaTexto ${hora.comoHora()}"
+}
+
 /** "08:00–10:00" para mostrar una franja de disponibilidad. */
 fun RangoHorario.comoRangoHorario(): String =
     "${horaInicio.format(FORMATO_HORA)}–${horaFin.format(FORMATO_HORA)}"

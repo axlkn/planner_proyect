@@ -10,6 +10,7 @@ import com.example.planner.data.dao.SesionDao
 import com.example.planner.data.dao.SubtareaDao
 import com.example.planner.data.model.Actividad
 import com.example.planner.data.model.ActividadConCurso
+import com.example.planner.data.model.AvisoVencimientoActividad
 import com.example.planner.data.model.BloqueDeClase
 import com.example.planner.data.model.BloqueDeClaseCalendario
 import com.example.planner.data.model.CicloAcademico
@@ -26,7 +27,9 @@ import com.example.planner.data.model.RangoHorario
 import com.example.planner.data.model.Sesion
 import com.example.planner.data.model.SesionCalendario
 import com.example.planner.data.model.Subtarea
+import com.example.planner.data.model.TipoAvisoActividad
 import com.example.planner.data.model.UnidadProgreso
+import com.example.planner.data.model.avisosVencimientoProgramables
 import com.example.planner.data.model.bloquesEnConflictoConBloque
 import com.example.planner.data.model.bloquesEnConflictoConSesion
 import com.example.planner.data.model.calcularProgresoUnidades
@@ -38,6 +41,7 @@ import kotlinx.coroutines.flow.Flow
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 /** Resumen que se muestra ANTES de confirmar la eliminación de un ciclo. */
@@ -121,6 +125,16 @@ data class AvisoFinalizacionParaNotificar(
     val avisoEn: LocalDateTime
 )
 
+/**
+ * Datos que el Worker de vencimiento de actividad necesita para mostrar la
+ * notificación (el id de la actividad también sirve para abrir su detalle).
+ */
+data class AvisoVencimientoParaNotificar(
+    val actividadId: Long,
+    val nombreActividad: String,
+    val tipo: TipoAvisoActividad
+)
+
 /** Foto de las unidades que forman el grupo de una actividad. */
 private data class GrupoActividad(
     val sesionesDirectas: List<Sesion>,
@@ -153,7 +167,9 @@ class PlannerRepository(
     private val disponibilidadExcepcionDao: DisponibilidadExcepcionDao,
     private val bloqueDeClaseDao: BloqueDeClaseDao,
     private val programadorTransicion: ProgramadorTransicionSesion =
-        ProgramadorTransicionSesion.SIN_PROGRAMACION
+        ProgramadorTransicionSesion.SIN_PROGRAMACION,
+    private val programadorAvisoActividad: ProgramadorAvisoActividad =
+        ProgramadorAvisoActividad.SIN_PROGRAMACION
 ) {
 
     // ------------------------------------------------------------------ Ciclos
@@ -297,10 +313,20 @@ class PlannerRepository(
 
     fun observarActividad(id: Long): Flow<Actividad?> = actividadDao.observarActividad(id)
 
-    suspend fun insertActividad(actividad: Actividad): Long =
-        actividadDao.insertActividad(normalizar(actividad))
+    suspend fun insertActividad(
+        actividad: Actividad,
+        ahora: LocalDateTime = LocalDateTime.now()
+    ): Long {
+        val normalizada = normalizar(actividad)
+        val id = actividadDao.insertActividad(normalizada)
+        reprogramarAvisosActividad(normalizada.copy(id = id), ahora)
+        return id
+    }
 
-    suspend fun updateActividad(actividad: Actividad) {
+    suspend fun updateActividad(
+        actividad: Actividad,
+        ahora: LocalDateTime = LocalDateTime.now()
+    ) {
         val existente = actividadDao.getActividadById(actividad.id)
         val tieneUnidades = existente != null && actividadTieneUnidades(actividad.id)
         val normalizada = normalizar(actividad)
@@ -314,6 +340,10 @@ class PlannerRepository(
         }
         actividadDao.updateActividad(candidata)
         if (tieneUnidades) recalcularProgresoDeActividad(actividad.id)
+        // Cualquier edición pasa por aquí (incluido marcar COMPLETADA o quitar
+        // la fecha): se cancelan los cuatro trabajos y se reprograman solo los
+        // momentos futuros que correspondan.
+        reprogramarAvisosActividad(candidata, ahora)
     }
 
     /** ¿La actividad ya tiene unidades (subtareas o sesiones directas)? */
@@ -331,7 +361,33 @@ class PlannerRepository(
         )
     }
 
-    suspend fun eliminarActividad(actividad: Actividad) = actividadDao.deleteActividad(actividad)
+    suspend fun eliminarActividad(actividad: Actividad) {
+        actividadDao.deleteActividad(actividad)
+        programadorAvisoActividad.cancelarAvisosActividad(actividad.id)
+    }
+
+    /**
+     * Relee la actividad para el Worker de vencimiento y aplica sus guardas:
+     * si ya no existe, está COMPLETADA o cambió su fecha/hora límite respecto
+     * a la que originó el trabajo, devuelve `null` (no-op). No modifica la
+     * actividad.
+     */
+    suspend fun resolverAvisoVencimientoActividad(
+        actividadId: Long,
+        tipo: TipoAvisoActividad,
+        fechaLimiteEsperada: LocalDate,
+        horaLimiteEsperada: LocalTime?
+    ): AvisoVencimientoParaNotificar? {
+        val actividad = actividadDao.getActividadById(actividadId) ?: return null
+        if (actividad.estado == EstadoActividad.COMPLETADA) return null
+        if (actividad.fechaLimite != fechaLimiteEsperada) return null
+        if (actividad.horaLimite != horaLimiteEsperada) return null
+        return AvisoVencimientoParaNotificar(
+            actividadId = actividad.id,
+            nombreActividad = actividad.nombre,
+            tipo = tipo
+        )
+    }
 
     // ---------------------------------------------------------------- Subtareas
 
@@ -1359,6 +1415,22 @@ class PlannerRepository(
         programadorTransicion.cancelarIncompletaPorAviso(sesionId)
     }
 
+    /**
+     * Punto único de programación de los avisos de vencimiento de una
+     * actividad: siempre cancela los cuatro trabajos posibles y luego programa
+     * solo los momentos futuros que correspondan según el estado y la fecha/hora
+     * límite actuales. Si está COMPLETADA o no tiene fecha límite, no programa
+     * ninguno.
+     */
+    private fun reprogramarAvisosActividad(actividad: Actividad, ahora: LocalDateTime) {
+        programadorAvisoActividad.cancelarAvisosActividad(actividad.id)
+        val avisos: List<AvisoVencimientoActividad> =
+            actividad.avisosVencimientoProgramables(ahora)
+        avisos.forEach { aviso ->
+            programadorAvisoActividad.programarAvisoActividad(actividad.id, aviso)
+        }
+    }
+
     // ------------------------------------------------------------- Normalización
     // Los formularios ya validan y muestran errores amigables; estos require son
     // la última barrera para que no se guarden datos inválidos por otro camino.
@@ -1397,6 +1469,9 @@ class PlannerRepository(
         }
         require(actividad.progreso in 0..100) {
             "El progreso debe ser un número entero entre 0 y 100"
+        }
+        require(actividad.horaLimite == null || actividad.fechaLimite != null) {
+            "La hora límite solo puede indicarse si hay una fecha límite"
         }
         return actividad.copy(
             nombre = nombre,

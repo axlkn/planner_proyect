@@ -40,6 +40,11 @@ class PlannerWorkerFactory(
                 workerParameters = workerParameters,
                 repository = proveedorRepositorio()
             )
+            AvisoVencimientoActividadWorker::class.java.name -> AvisoVencimientoActividadWorker(
+                appContext = appContext,
+                workerParameters = workerParameters,
+                repository = proveedorRepositorio()
+            )
             else -> null
         }
     }

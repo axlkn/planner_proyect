@@ -4,23 +4,30 @@ import android.content.Context
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import com.example.planner.data.ProgramadorAvisoActividad
 import com.example.planner.data.ProgramadorTransicionSesion
+import com.example.planner.data.model.AvisoVencimientoActividad
 import com.example.planner.data.model.HORAS_INCOMPLETA_POR_AVISO_SESION
 import com.example.planner.data.model.MINUTOS_AVISO_FIN_SESION
+import com.example.planner.data.model.TipoAvisoActividad
+import com.example.planner.data.model.nombreUnicoAvisoActividad
 import java.time.Duration
 import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
 
 /**
- * Implementación real de [ProgramadorTransicionSesion] basada en WorkManager.
+ * Implementación real de [ProgramadorTransicionSesion] y
+ * [ProgramadorAvisoActividad] basada en WorkManager.
  *
- * Cada sesión tiene un trabajo único llamado `incompleta_sesion_<id>`.
- * Se usa `enqueueUniqueWork(..., ExistingWorkPolicy.REPLACE)` en lugar de
- * buscar y cancelar manualmente el trabajo anterior: WorkManager garantiza de
- * forma atómica que solo quede el último trabajo programado para esa sesión,
- * incluso si dos reprogramaciones ocurren seguidas. Así no hay que consultar
- * el estado del trabajo previo ni preocuparse por carreras entre cancelar y
- * encolar.
+ * Cada sesión tiene trabajos únicos (`incompleta_sesion_<id>`,
+ * `aviso_sesion_<id>`, `incompleta_por_aviso_sesion_<id>`) y cada actividad
+ * tiene hasta cuatro trabajos únicos (`activ_24h_<id>`, `activ_12h_<id>`,
+ * `activ_15min_<id>`, `activ_vencida_<id>`). Se usa
+ * `enqueueUniqueWork(..., ExistingWorkPolicy.REPLACE)` en lugar de buscar y
+ * cancelar manualmente el trabajo anterior: WorkManager garantiza de forma
+ * atómica que solo quede el último trabajo programado, incluso si dos
+ * reprogramaciones ocurren seguidas. Así no hay que consultar el estado del
+ * trabajo previo ni preocuparse por carreras entre cancelar y encolar.
  *
  * `WorkManager.getInstance` no se llama en el constructor (solo al programar o
  * cancelar) para evitar un ciclo con la inicialización de WorkManager.
@@ -28,7 +35,7 @@ import java.util.concurrent.TimeUnit
 class WorkManagerProgramadorTransicionSesion(
     context: Context,
     private val reloj: () -> LocalDateTime = { LocalDateTime.now() }
-) : ProgramadorTransicionSesion {
+) : ProgramadorTransicionSesion, ProgramadorAvisoActividad {
 
     private val applicationContext = context.applicationContext
 
@@ -100,6 +107,31 @@ class WorkManagerProgramadorTransicionSesion(
             .cancelUniqueWork(IncompletaPorAvisoSesionWorker.nombreUnico(sesionId))
     }
 
+    override fun programarAvisoActividad(
+        actividadId: Long,
+        aviso: AvisoVencimientoActividad
+    ) {
+        val retrasoMs = retrasoHasta(aviso.fechaHoraDisparo)
+        val solicitud = OneTimeWorkRequestBuilder<AvisoVencimientoActividadWorker>()
+            .setInitialDelay(retrasoMs, TimeUnit.MILLISECONDS)
+            .setInputData(AvisoVencimientoActividadWorker.datosEntrada(actividadId, aviso))
+            .addTag(TAG_AVISO_ACTIVIDAD)
+            .build()
+
+        WorkManager.getInstance(applicationContext).enqueueUniqueWork(
+            nombreUnicoAvisoActividad(actividadId, aviso.tipo),
+            ExistingWorkPolicy.REPLACE,
+            solicitud
+        )
+    }
+
+    override fun cancelarAvisosActividad(actividadId: Long) {
+        val gestor = WorkManager.getInstance(applicationContext)
+        TipoAvisoActividad.entries.forEach { tipo ->
+            gestor.cancelUniqueWork(nombreUnicoAvisoActividad(actividadId, tipo))
+        }
+    }
+
     private fun retrasoHasta(fechaHoraDisparo: LocalDateTime): Long =
         Duration.between(reloj(), fechaHoraDisparo)
             .toMillis()
@@ -109,5 +141,6 @@ class WorkManagerProgramadorTransicionSesion(
         const val TAG_TRANSICION_SESION = "transicion_sesion_incompleta"
         const val TAG_AVISO_SESION = "aviso_fin_sesion"
         const val TAG_INCOMPLETA_POR_AVISO = "incompleta_por_aviso_sesion"
+        const val TAG_AVISO_ACTIVIDAD = "aviso_vencimiento_actividad"
     }
 }

@@ -57,10 +57,10 @@ import com.example.planner.ui.components.MensajeNoEncontrado
 import com.example.planner.ui.components.SelectorEstadoActividad
 import com.example.planner.ui.components.TamanoBarraProgreso
 import com.example.planner.ui.components.TarjetaPlanner
-import com.example.planner.ui.components.comoFecha
 import com.example.planner.ui.components.comoFechaHora
 import com.example.planner.ui.components.comoHoras
 import com.example.planner.ui.components.etiqueta
+import com.example.planner.ui.components.formatearFechaLimite
 import com.example.planner.ui.components.mensajeEliminacionActividad
 import com.example.planner.ui.components.mensajeEliminacionSesion
 import com.example.planner.ui.components.mensajeEliminacionSubtarea
@@ -409,7 +409,10 @@ private fun TarjetaActividad(
                 tamano = TamanoBarraProgreso.GRANDE
             )
             Text(
-                text = "Fecha límite: ${actividad.fechaLimite?.comoFecha() ?: "sin fecha límite"}",
+                text = "Fecha límite: ${
+                    formatearFechaLimite(actividad.fechaLimite, actividad.horaLimite)
+                        ?: "sin fecha límite"
+                }",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

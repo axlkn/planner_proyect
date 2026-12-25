@@ -129,7 +129,8 @@ class Migracion5a6Test {
         .addMigrations(
             AppDatabase.MIGRACION_5_6,
             AppDatabase.MIGRACION_6_7,
-            AppDatabase.MIGRACION_7_8
+            AppDatabase.MIGRACION_7_8,
+            AppDatabase.MIGRACION_8_9
         )
         .allowMainThreadQueries()
         .build()

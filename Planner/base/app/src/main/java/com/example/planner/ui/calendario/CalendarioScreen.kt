@@ -59,6 +59,7 @@ import com.example.planner.ui.components.EstadoBadgeVencida
 import com.example.planner.ui.components.TarjetaPlanner
 import com.example.planner.ui.components.comoFecha
 import com.example.planner.ui.components.comoMinutos
+import com.example.planner.ui.components.formatearFechaLimite
 import com.example.planner.ui.navigation.BarraNavegacion
 import com.example.planner.ui.navigation.Seccion
 import com.example.planner.ui.plannerViewModel
@@ -950,9 +951,19 @@ private fun FranjaVencidas(
                         }
                         Text(
                             text = if (vencida) {
-                                "Venció: ${actividad.fechaLimite?.comoFecha()}"
+                                "Venció: ${
+                                    formatearFechaLimite(
+                                        actividad.fechaLimite,
+                                        actividad.horaLimite
+                                    )
+                                }"
                             } else {
-                                "Límite: ${actividad.fechaLimite?.comoFecha()}"
+                                "Límite: ${
+                                    formatearFechaLimite(
+                                        actividad.fechaLimite,
+                                        actividad.horaLimite
+                                    )
+                                }"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

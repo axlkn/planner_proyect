@@ -15,17 +15,19 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.LocalTime
 
 data class ErroresActividad(
     val nombre: String? = null,
     val prioridad: String? = null,
     val esfuerzoEstimado: String? = null,
     val progreso: String? = null,
+    val horaLimite: String? = null,
     val general: String? = null
 ) {
     val hayErrores: Boolean
         get() = nombre != null || prioridad != null || esfuerzoEstimado != null ||
-            progreso != null || general != null
+            progreso != null || horaLimite != null || general != null
 }
 
 /**
@@ -50,6 +52,8 @@ data class ActividadFormState(
     val tipo: TipoActividad = TipoActividad.TAREA,
     val cursoId: Long? = null,
     val fechaLimite: LocalDate? = null,
+    /** Hora opcional de la fecha límite; solo puede tener valor si hay fecha. */
+    val horaLimite: LocalTime? = null,
     val prioridad: PrioridadActividad? = null,
     val esfuerzoEstimado: String = "",
     val estado: EstadoActividad = EstadoActividad.PENDIENTE,
@@ -111,6 +115,7 @@ class ActividadFormViewModel(
                             tipo = actividad.tipo,
                             cursoId = actividad.cursoId,
                             fechaLimite = actividad.fechaLimite,
+                            horaLimite = actividad.horaLimite,
                             prioridad = actividad.prioridad,
                             esfuerzoEstimado = formatearEsfuerzo(actividad.esfuerzoEstimado),
                             estado = actividad.estado,
@@ -142,11 +147,46 @@ class ActividadFormViewModel(
     }
 
     fun onFechaLimiteChange(fecha: LocalDate) {
-        _uiState.update { it.copy(fechaLimite = fecha, errores = it.errores.copy(general = null)) }
+        _uiState.update {
+            it.copy(
+                fechaLimite = fecha,
+                errores = it.errores.copy(horaLimite = null, general = null)
+            )
+        }
     }
 
+    /** Al quitar la fecha límite también se quita la hora (invariante del modelo). */
     fun onLimpiarFechaLimite() {
-        _uiState.update { it.copy(fechaLimite = null, errores = it.errores.copy(general = null)) }
+        _uiState.update {
+            it.copy(
+                fechaLimite = null,
+                horaLimite = null,
+                errores = it.errores.copy(horaLimite = null, general = null)
+            )
+        }
+    }
+
+    /** La hora solo se acepta si ya hay una fecha límite elegida. */
+    fun onHoraLimiteChange(hora: LocalTime) {
+        _uiState.update { estado ->
+            if (estado.fechaLimite == null) {
+                estado
+            } else {
+                estado.copy(
+                    horaLimite = hora,
+                    errores = estado.errores.copy(horaLimite = null, general = null)
+                )
+            }
+        }
+    }
+
+    fun onLimpiarHoraLimite() {
+        _uiState.update {
+            it.copy(
+                horaLimite = null,
+                errores = it.errores.copy(horaLimite = null, general = null)
+            )
+        }
     }
 
     fun onPrioridadChange(prioridad: PrioridadActividad) {
@@ -177,11 +217,13 @@ class ActividadFormViewModel(
         if (actual.guardando || actual.cargando) return
 
         val errores = validar(
-            actual.nombre,
-            actual.prioridad,
-            actual.esfuerzoEstimado,
-            actual.progreso,
-            actual.tieneUnidades
+            nombre = actual.nombre,
+            prioridad = actual.prioridad,
+            esfuerzoTexto = actual.esfuerzoEstimado,
+            progresoTexto = actual.progreso,
+            tieneUnidades = actual.tieneUnidades,
+            fechaLimite = actual.fechaLimite,
+            horaLimite = actual.horaLimite
         )
         if (errores.hayErrores) {
             _uiState.update { it.copy(errores = errores) }
@@ -202,6 +244,7 @@ class ActividadFormViewModel(
                     tipo = actual.tipo,
                     cursoId = actual.cursoId,
                     fechaLimite = actual.fechaLimite,
+                    horaLimite = actual.horaLimite,
                     prioridad = prioridad,
                     esfuerzoEstimado = parsearEsfuerzo(actual.esfuerzoEstimado),
                     estado = actual.estado,
@@ -253,7 +296,9 @@ class ActividadFormViewModel(
             prioridad: PrioridadActividad?,
             esfuerzoTexto: String,
             progresoTexto: String = "0",
-            tieneUnidades: Boolean = false
+            tieneUnidades: Boolean = false,
+            fechaLimite: LocalDate? = null,
+            horaLimite: LocalTime? = null
         ): ErroresActividad {
             var errores = ErroresActividad()
             if (nombre.isBlank()) {
@@ -264,6 +309,11 @@ class ActividadFormViewModel(
             }
             if (esfuerzoTexto.isNotBlank() && parsearEsfuerzo(esfuerzoTexto) == null) {
                 errores = errores.copy(esfuerzoEstimado = "Debe ser un número mayor que 0 (ej.: 2 o 1.5)")
+            }
+            if (horaLimite != null && fechaLimite == null) {
+                errores = errores.copy(
+                    horaLimite = "Indica una fecha límite antes de elegir una hora"
+                )
             }
             if (!tieneUnidades) {
                 val progreso = progresoTexto.trim().toIntOrNull()
